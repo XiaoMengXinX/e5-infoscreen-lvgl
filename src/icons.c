@@ -277,13 +277,10 @@ static struct icon *lookup(const char *name)
     return lookup("apps");
 }
 
-static float segment_distance(float px, float py, lv_point_precise_t a, lv_point_precise_t b)
-{
-    float dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy;
-    float t = len2 > 0 ? ((px - a.x) * dx + (py - a.y) * dy) / len2 : 0;
-    t = fminf(1.0f, fmaxf(0.0f, t));
-    return hypotf(px - (a.x + t * dx), py - (a.y + t * dy));
-}
+struct seg {
+    float ax, ay, dx, dy, inv_len2;
+    float minx, maxx, miny, maxy;
+};
 
 /* Strokes are rasterised as coverage from the distance to the path, so edges stay smooth at any size. */
 static lv_draw_buf_t *rasterize(const struct icon *icon, int size)
@@ -292,24 +289,73 @@ static lv_draw_buf_t *rasterize(const struct icon *icon, int size)
     if (!buf)
         return NULL;
     float scale = (float)size / 24.0f, half = 0.95f * scale;
-    for (int y = 0; y < size; y++) {
-        uint8_t *row = (uint8_t *)lv_draw_buf_goto_xy(buf, 0, y);
-        for (int x = 0; x < size; x++) {
-            float px = x + 0.5f, py = y + 0.5f, d = INFINITY;
-            const lv_point_precise_t *pt = icon->points;
-            for (int r = 0; r < icon->run_count; pt += icon->runs[r++]) {
-                lv_point_precise_t a = {pt[0].x * scale, pt[0].y * scale};
-                d = fminf(d, segment_distance(px, py, a, a));
-                for (int i = 1; i < icon->runs[r]; i++) {
-                    lv_point_precise_t b = {pt[i].x * scale, pt[i].y * scale};
-                    d = fminf(d, segment_distance(px, py, a, b));
-                    a = b;
-                }
-            }
-            float coverage = fminf(1.0f, fmaxf(0.0f, half - d + 0.5f));
-            row[x] = (uint8_t)(coverage * 255.0f + 0.5f);
+    float cutoff = half + 0.5f, cutoff2 = cutoff * cutoff;
+    int max_segs = 0;
+    for (int r = 0; r < icon->run_count; r++)
+        max_segs += icon->runs[r] > 1 ? icon->runs[r] - 1 : 1;
+    struct seg stack_segs[128];
+    struct seg *segs = max_segs <= 128 ? stack_segs : malloc(sizeof *segs * (size_t)max_segs);
+    if (!segs) {
+        lv_draw_buf_destroy(buf);
+        return NULL;
+    }
+    int nsegs = 0;
+    const lv_point_precise_t *pt = icon->points;
+    for (int r = 0; r < icon->run_count; pt += icon->runs[r++]) {
+        int len = icon->runs[r];
+        float ax = pt[0].x * scale, ay = pt[0].y * scale;
+        if (len == 1) {
+            segs[nsegs++] = (struct seg){ax, ay, 0, 0, 0, ax - cutoff, ax + cutoff, ay - cutoff, ay + cutoff};
+            continue;
+        }
+        for (int i = 1; i < len; i++) {
+            float bx = pt[i].x * scale, by = pt[i].y * scale;
+            float dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+            segs[nsegs++] = (struct seg){
+                ax, ay, dx, dy, len2 > 0 ? 1.0f / len2 : 0.0f,
+                fminf(ax, bx) - cutoff, fmaxf(ax, bx) + cutoff,
+                fminf(ay, by) - cutoff, fmaxf(ay, by) + cutoff,
+            };
+            ax = bx;
+            ay = by;
         }
     }
+    for (int y = 0; y < size; y++) {
+        uint8_t *row = (uint8_t *)lv_draw_buf_goto_xy(buf, 0, y);
+        float py = y + 0.5f;
+        for (int x = 0; x < size; x++) {
+            float px = x + 0.5f, min_d2 = cutoff2;
+            for (int i = 0; i < nsegs; i++) {
+                const struct seg *s = &segs[i];
+                if (px < s->minx || px > s->maxx || py < s->miny || py > s->maxy)
+                    continue;
+                float ex = px - s->ax, ey = py - s->ay;
+                if (s->inv_len2 > 0.0f) {
+                    float t = (ex * s->dx + ey * s->dy) * s->inv_len2;
+                    if (t > 0.0f) {
+                        if (t >= 1.0f) {
+                            ex -= s->dx;
+                            ey -= s->dy;
+                        } else {
+                            ex -= t * s->dx;
+                            ey -= t * s->dy;
+                        }
+                    }
+                }
+                float d2 = ex * ex + ey * ey;
+                if (d2 < min_d2)
+                    min_d2 = d2;
+            }
+            if (min_d2 >= cutoff2) {
+                row[x] = 0;
+            } else {
+                float cov = fminf(1.0f, cutoff - sqrtf(min_d2));
+                row[x] = (uint8_t)(cov * 255.0f + 0.5f);
+            }
+        }
+    }
+    if (segs != stack_segs)
+        free(segs);
     return buf;
 }
 

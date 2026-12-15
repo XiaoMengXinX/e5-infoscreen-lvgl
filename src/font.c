@@ -28,8 +28,7 @@ struct sized_font {
     struct sized_font *next;
 };
 
-/* LVGL draws text on several threads; FreeType's faces and the glyph caches
- * are shared, and a glyph is read only under the lock, as a cache can move. */
+/* FreeType faces are shared across sizes. Only bitmap storage survives a cache resize. */
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static FT_Library library;
 static FT_Face faces[2], fallback;
@@ -163,7 +162,8 @@ static bool glyph_dsc(const lv_font_t *font, lv_font_glyph_dsc_t *dsc, uint32_t 
     dsc->ofs_x = g->ofs_x;
     dsc->ofs_y = g->ofs_y;
     dsc->format = LV_FONT_GLYPH_FORMAT_A8;
-    dsc->gid.index = letter;
+    dsc->stride = g->box_w;
+    dsc->gid.src = g->bitmap;
     dsc->is_placeholder = 0;
     pthread_mutex_unlock(&lock);
     return true;
@@ -171,15 +171,16 @@ static bool glyph_dsc(const lv_font_t *font, lv_font_glyph_dsc_t *dsc, uint32_t 
 
 static const void *glyph_bitmap(lv_font_glyph_dsc_t *dsc, lv_draw_buf_t *buf)
 {
-    struct sized_font *f = (struct sized_font *)dsc->resolved_font;
-    pthread_mutex_lock(&lock);
-    const struct glyph *g = render(f, dsc->gid.index);
-    bool drawn = g && g->bitmap && buf;
-    if (drawn)
-        for (int y = 0; y < g->box_h; y++)
-            memcpy(buf->data + (size_t)y * buf->header.stride, g->bitmap + (size_t)y * g->box_w, g->box_w);
-    pthread_mutex_unlock(&lock);
-    return drawn ? buf : NULL;
+    const uint8_t *bitmap = dsc->gid.src;
+    if (!bitmap)
+        return NULL;
+    if (dsc->req_raw_bitmap)
+        return bitmap;
+    if (!buf)
+        return NULL;
+    for (int y = 0; y < dsc->box_h; y++)
+        memcpy(buf->data + (size_t)y * buf->header.stride, bitmap + (size_t)y * dsc->box_w, dsc->box_w);
+    return buf;
 }
 
 static struct sized_font *create(FT_Face face, int px, bool bold)
@@ -193,6 +194,7 @@ static struct sized_font *create(FT_Face face, int px, bool bold)
     FT_Set_Pixel_Sizes(face, 0, (FT_UInt)px);
     f->font.get_glyph_dsc = glyph_dsc;
     f->font.get_glyph_bitmap = glyph_bitmap;
+    f->font.static_bitmap = 1;
     f->font.line_height = (int32_t)((f->size->metrics.ascender - f->size->metrics.descender + 63) >> 6);
     f->font.base_line = (int32_t)((-f->size->metrics.descender + 63) >> 6);
     f->font.underline_position = -2;
