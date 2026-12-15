@@ -14,7 +14,15 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+#ifdef HAVE_LIBPNG
+#include <png.h>
+#include <zlib.h>
+#ifdef __aarch64__
+#include <arm_neon.h>
+#endif
+#else
 #include "src/libs/lodepng/lodepng.h"
+#endif
 
 struct buffer {
     uint32_t handle, fb, pitch;
@@ -339,7 +347,8 @@ void drm_display_size(uint32_t *width, uint32_t *height)
 
 static void memory_flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
 {
-    drm.frames++;
+    if (lv_display_flush_is_last(display))
+        drm.frames++;
     lv_display_flush_ready(display);
 }
 
@@ -360,10 +369,61 @@ lv_display_t *memory_display_create(uint16_t width, uint16_t height)
     return display;
 }
 
+#ifdef HAVE_LIBPNG
+static __attribute__((noinline)) void bgra_to_rgb_row(const uint8_t *src, uint8_t *dst, uint32_t w)
+{
+    uint32_t x = 0;
+#ifdef __aarch64__
+    for (; x + 16 <= w; x += 16, src += 64, dst += 48) {
+        uint8x16x4_t bgra = vld4q_u8(src);
+        uint8x16x3_t out = {{bgra.val[2], bgra.val[1], bgra.val[0]}};
+        vst3q_u8(dst, out);
+    }
+#endif
+    for (; x < w; x++, src += 4, dst += 3) {
+        dst[0] = src[2];
+        dst[1] = src[1];
+        dst[2] = src[0];
+    }
+}
+#endif
+
 bool drm_display_save(const char *path)
 {
     const struct buffer *b = &drm.buffers[drm.front];
     uint32_t w = drm.mode.hdisplay, h = drm.mode.vdisplay;
+#ifdef HAVE_LIBPNG
+    FILE *f = fopen(path, "wb");
+    if (!f)
+        return false;
+    png_structp png = png_create_write_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
+    png_infop info = png ? png_create_info_struct(png) : NULL;
+    uint8_t *rgb = info ? malloc((size_t)w * 3) : NULL;
+    volatile bool ok = false;
+    if (!rgb)
+        goto done;
+    if (!setjmp(png_jmpbuf(png))) {
+        png_init_io(png, f);
+        png_set_compression_level(png, Z_BEST_SPEED);
+        png_set_filter(png, 0, PNG_FILTER_SUB);
+        png_set_IHDR(png, info, w, h, 8, PNG_COLOR_TYPE_RGB, PNG_INTERLACE_NONE,
+                     PNG_COMPRESSION_TYPE_DEFAULT, PNG_FILTER_TYPE_DEFAULT);
+        png_write_info(png, info);
+        for (uint32_t y = 0; y < h; y++) {
+            bgra_to_rgb_row(b->map + (size_t)y * b->pitch, rgb, w);
+            png_write_row(png, rgb);
+        }
+        png_write_end(png, NULL);
+        ok = true;
+    }
+done:
+    free(rgb);
+    if (png)
+        png_destroy_write_struct(&png, info ? &info : NULL);
+    if (fclose(f))
+        ok = false;
+    return ok;
+#else
     uint8_t *rgba = malloc((size_t)w * h * 4);
     if (!rgba)
         return false;
@@ -389,4 +449,5 @@ bool drm_display_save(const char *path)
     }
     free(png);
     return ok;
+#endif
 }
