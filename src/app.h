@@ -63,6 +63,9 @@ struct page_ops {
 extern const struct page_ops overview_page, signal_page, traffic_page, sms_page, hotspot_page,
     device_page, details_page, settings_page, apps_page;
 
+bool hotspot_sleeping(void);
+void hotspot_wake(void);
+
 struct app {
     cJSON *status;
     bool en;

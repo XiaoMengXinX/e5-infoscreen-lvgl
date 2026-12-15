@@ -76,7 +76,7 @@ static const struct {
 } icons[] = {
     {"network", "signal"}, {"at", "terminal"}, {"devices", "device"}, {"appmgr", "apps"}, {"bluetooth", "bluetooth"},
     {"volkeys", "settings"}, {"volkeys_mode", "settings"}, {"volkeys_step", "sun"}, {"volkeys_off_at_min", "power"},
-    {"charge", "battery"}, {"notify", "bell"}, {"sound", "volume"}, {"screen", "device"}, {"ui", "palette"},
+    {"wifi_sleep", "wifi"}, {"charge", "battery"}, {"notify", "bell"}, {"sound", "volume"}, {"screen", "device"}, {"ui", "palette"},
     {"navigation", "navigation"}, {"usb", "usb"}, {"system", "chip"}, {"about", "info"}, {"cpu", "chip"},
     {"cpu_thermal", "sun"}, {"persist", "power"}, {"current", "chip"}, {"voltage", "battery"},
     {"speed_unit", "traffic"}, {"ui_theme", "palette"}, {"ui_size", "type"},

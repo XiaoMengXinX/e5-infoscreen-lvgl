@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "api.h"
 #include "app.h"
@@ -19,6 +20,17 @@ static char qr_for[256];
 static int wifi_pending = -1;
 static bool show_key;
 static char *clients_signature;
+
+bool hotspot_sleeping(void)
+{
+    return !access("/run/unisoc-wifi-sleep/sleep.json", F_OK);
+}
+
+void hotspot_wake(void)
+{
+    if (!access("/usr/libexec/unisoc-modem/wifi-sleep", F_OK))
+        api_post("/wifi-wake", NULL, NULL, NULL);
+}
 
 /* qrencode's SVG: a viewBox of N modules and one 1×1 rect per dark module. */
 static lv_draw_buf_t *qr_from_svg(const char *svg)
@@ -134,7 +146,10 @@ static void status(const cJSON *st)
     const char *raw = jstr(w, "error");
     if (raw)
         error_text(raw, error, sizeof error);
-    ui_set_text(ui.qr_off, raw ? error : enabled ? L("热点未启动", "Hotspot not up") : L("热点已关闭", "Hotspot off"));
+    if (enabled && !up && hotspot_sleeping())
+        ui_set_text(ui.qr_off, L("热点休眠中", "Hotspot asleep"));
+    else
+        ui_set_text(ui.qr_off, raw ? error : enabled ? L("热点未启动", "Hotspot not up") : L("热点已关闭", "Hotspot off"));
 
     char key[256];
     snprintf(key, sizeof key, "%s|%d|%d|%g", jstr_or(w, "ssid", ""), jtrue(w, "secured"),

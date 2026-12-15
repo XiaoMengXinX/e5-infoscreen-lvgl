@@ -474,6 +474,7 @@ static void status(const cJSON *st)
     const char *state = jstr(w, "state");
     bool enabled = jtrue(w, "enabled"), up = jtrue(w, "up");
     const char *ws = !enabled ? L("已关闭", "Off") : up ? L("已开启", "On")
+                   : hotspot_sleeping() ? L("休眠中", "Asleep")
                    : state && !strcmp(state, "failed") ? L("未启动", "Not running") : L("启动中", "Starting");
     ui_set_text(ui.wifi_word, ws);
     lv_obj_set_style_text_color(ui.wifi_word, enabled && up ? theme.good : enabled ? theme.fair : theme.text, 0);

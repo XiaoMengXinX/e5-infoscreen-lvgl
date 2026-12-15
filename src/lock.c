@@ -271,6 +271,8 @@ static void reset_gesture(void)
 
 static void finish_unlock(void)
 {
+    if (locked && !dark)
+        hotspot_wake();
     locked = false;
     animating = false;
     gesture.active = false;
