@@ -146,11 +146,13 @@ static struct {
 /* The lock's wallpaper reaches behind the status bar, which then moves with the lock. */
 static bool through_bar;
 
-static void still_free(void)
+static lv_draw_buf_t *still_capture(lv_draw_buf_t **slot, lv_obj_t *obj)
 {
-    lv_draw_buf_destroy(still.page_pixels);
-    lv_draw_buf_destroy(still.lock_pixels);
-    still = (typeof(still)){0};
+    if (*slot && lv_snapshot_take_to_draw_buf(obj, LV_COLOR_FORMAT_XRGB8888, *slot) == LV_RESULT_OK)
+        return *slot;
+    lv_draw_buf_destroy(*slot);
+    *slot = lv_snapshot_take(obj, LV_COLOR_FORMAT_XRGB8888);
+    return *slot;
 }
 
 static void bar_restore(void)
@@ -168,7 +170,7 @@ static void still_end(void)
     lv_obj_delete(still.lock);
     if (wall)
         lv_obj_delete(still.wall);
-    still_free();
+    still.page = still.lock = still.wall = NULL;
     if (wall)
         bar_restore();
     lv_obj_set_hidden(shell_root(), false);
@@ -182,19 +184,20 @@ static void still_begin(void)
         shell_wallpaper_locked(false);
         shell_bar_hide();
     }
-    still.page_pixels = lv_snapshot_take(lv_screen_active(), LV_COLOR_FORMAT_XRGB8888);
-    still.lock_pixels = lv_snapshot_take(ui.root, LV_COLOR_FORMAT_XRGB8888);
-    if (!still.page_pixels || !still.lock_pixels) {
-        still_free();
+    lv_draw_buf_t *page_px = still_capture(&still.page_pixels, lv_screen_active());
+    lv_draw_buf_t *lock_px = page_px ? still_capture(&still.lock_pixels, ui.root) : NULL;
+    if (!page_px || !lock_px) {
         if (wall)
             bar_restore();
         return;
     }
     still.page = lv_image_create(lv_layer_top());
-    lv_image_set_src(still.page, still.page_pixels);
+    lv_obj_set_scrollbar_mode(still.page, LV_SCROLLBAR_MODE_OFF);
+    lv_image_set_src(still.page, page_px);
     lv_obj_move_to_index(still.page, 0);
     if (wall) {
         still.wall = lv_image_create(lv_layer_top());
+        lv_obj_set_scrollbar_mode(still.wall, LV_SCROLLBAR_MODE_OFF);
         lv_image_set_src(still.wall, wall);
         lv_obj_set_size(still.wall, LV_PCT(100), shell_status_bar_height());
         lv_image_set_inner_align(still.wall, LV_IMAGE_ALIGN_TOP_LEFT);
@@ -203,7 +206,8 @@ static void still_begin(void)
         shell_bar_over_lock(true);
     }
     still.lock = lv_image_create(lv_obj_get_parent(ui.root));
-    lv_image_set_src(still.lock, still.lock_pixels);
+    lv_obj_set_scrollbar_mode(still.lock, LV_SCROLLBAR_MODE_OFF);
+    lv_image_set_src(still.lock, lock_px);
     lv_obj_align(still.lock, LV_ALIGN_BOTTOM_MID, 0, 0);
     lv_obj_set_hidden(shell_root(), true);
 }
@@ -564,8 +568,9 @@ void lock_create(void)
     screen_option("lock_keys", keys, sizeof keys);
     keys_on = strcmp(keys, "0") != 0;
     /* A rebuild has taken the pictures' objects away with the layer. */
-    if (still.lock)
-        still_free();
+    lv_draw_buf_destroy(still.page_pixels);
+    lv_draw_buf_destroy(still.lock_pixels);
+    still = (typeof(still)){0};
     /* The standard size, so the lock always fits the panel. */
     float scale = theme_cap(1);
     int32_t height = screen_height() - shell_status_bar_height();
@@ -715,7 +720,7 @@ void lock_status(const cJSON *st)
     }
     bool up = jtrue(st, "wan.up");
     ui_set_text(ui.network, up ? L("蜂窝网络已连接", "Mobile network connected") : L("等待网络连接", "Connecting"));
-    lv_obj_set_style_bg_color(ui.dot, up ? theme.accent : theme.fair, 0);
+    ui_set_bg_color(ui.dot, up ? theme.accent : theme.fair, 0);
     if (locked)
         fetch_usage();
 }

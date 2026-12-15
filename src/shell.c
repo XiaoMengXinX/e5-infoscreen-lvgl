@@ -148,6 +148,8 @@ static lv_obj_t *bars_create(lv_obj_t *parent, int w, int h)
     lv_obj_remove_style_all(obj);
     lv_obj_set_size(obj, w, h);
     lv_obj_set_clickable(obj, false);
+    lv_obj_set_scrollable(obj, false);
+    lv_obj_set_scrollbar_mode(obj, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_style_text_color(obj, theme.text, 0);
     lv_obj_add_event_cb(obj, bars_draw, LV_EVENT_DRAW_MAIN, NULL);
     return obj;
@@ -522,7 +524,7 @@ static void navigate(int page);
 static void nav_highlight(int slot)
 {
     for (int i = 0; i < 5; i++)
-        lv_obj_set_style_text_color(ui.nav_buttons[i], i == slot ? theme.accent : theme.dim, 0);
+        ui_set_text_color(ui.nav_buttons[i], i == slot ? theme.accent : theme.dim);
 }
 
 /* The glass pill moves on a spring, so a new target keeps its speed. */
@@ -737,47 +739,194 @@ void shell_page_error(enum page page, bool failed)
     paint_load();
 }
 
-static void slide_x(void *obj, int32_t x)
-{
-    lv_obj_set_style_translate_x(obj, x, 0);
-}
+/* Keep the two page snapshots for the duration of a gesture and its animation. */
+struct slide_slot {
+    int page;
+    lv_draw_buf_t *buf;
+};
 
-static void slide_done(lv_anim_t *a)
-{
-    lv_obj_t *obj = a->var;
-    lv_obj_set_style_translate_x(obj, 0, 0);
-    if (obj != ui.pages[app.page])
-        lv_obj_set_hidden(obj, true);
-}
+static struct {
+    lv_obj_t *canvas;
+    struct slide_slot slots[2];
+    int32_t pos[2];
+    int32_t anim_gap;
+    bool active;
+    bool status_deferred;
+} slide_still = {.slots = {{.page = -1}, {.page = -1}}};
 
 /* The speed, in px/ms, a released drag hands to the slide it starts. */
 static float slide_speed;
-static float slide_slope[PAGE_COUNT];
+static float slide_slope;
 
-/* Slides a page from where it is, starting at speed when one is given. */
-static void slide(int page, int32_t to, float speed)
+static void slide_still_free(void)
 {
+    for (int i = 0; i < 2; i++) {
+        lv_draw_buf_destroy(slide_still.slots[i].buf);
+        slide_still.slots[i].buf = NULL;
+        slide_still.slots[i].page = -1;
+    }
+    slide_still.canvas = NULL;
+    slide_still.active = false;
+    slide_still.status_deferred = false;
+}
+
+static void slide_canvas_cover(lv_event_t *e)
+{
+    if (!slide_still.active || theme.desktop_wallpaper)
+        return;
+    if (slide_still.slots[1].page >= 0 || slide_still.pos[0] == 0)
+        lv_event_set_cover_res(e, LV_COVER_RES_COVER);
+}
+
+static void slide_canvas_draw(lv_event_t *e)
+{
+    if (!slide_still.active)
+        return;
+    lv_layer_t *layer = lv_event_get_layer(e);
+    lv_area_t area;
+    lv_obj_get_coords(slide_still.canvas, &area);
+    int32_t w = lv_area_get_width(&area), h = lv_area_get_height(&area);
+    lv_draw_image_dsc_t dsc;
+    lv_draw_image_dsc_init(&dsc);
+    for (int i = 0; i < 2; i++) {
+        if (slide_still.slots[i].page < 0)
+            continue;
+        lv_area_t dst = {
+            area.x1 + slide_still.pos[i], area.y1,
+            area.x1 + slide_still.pos[i] + w - 1, area.y1 + h - 1,
+        };
+        if (dst.x2 < area.x1 || dst.x1 > area.x2)
+            continue;
+        dsc.src = slide_still.slots[i].buf;
+        lv_draw_image(layer, &dsc, &dst);
+    }
+}
+
+static bool snap_capture(struct slide_slot *slot, int page)
+{
+    slot->page = -1;
+    lv_obj_update_layout(ui.content);
+    int32_t w = lv_obj_get_width(ui.content), h = lv_obj_get_height(ui.content);
+    if (w <= 0 || h <= 0)
+        return false;
+    lv_color_format_t cf = theme.desktop_wallpaper ? LV_COLOR_FORMAT_ARGB8888 : LV_COLOR_FORMAT_XRGB8888;
+    if (slot->buf &&
+        (slot->buf->header.w != (uint32_t)w || slot->buf->header.h != (uint32_t)h || slot->buf->header.cf != cf)) {
+        lv_draw_buf_destroy(slot->buf);
+        slot->buf = NULL;
+    }
+    if (!slot->buf)
+        slot->buf = lv_draw_buf_create((uint32_t)w, (uint32_t)h, cf, LV_STRIDE_AUTO);
+    if (!slot->buf)
+        return false;
     lv_obj_t *obj = ui.pages[page];
-    int32_t from = lv_obj_get_style_translate_x(obj, 0), w = LV_MAX(lv_obj_get_width(ui.content), 1);
+    bool was_hidden = lv_obj_is_hidden(obj);
+    if (was_hidden)
+        lv_obj_set_hidden(obj, false);
+    lv_obj_update_layout(obj);
+    lv_result_t res = lv_snapshot_take_to_draw_buf(obj, cf, slot->buf);
+    if (was_hidden)
+        lv_obj_set_hidden(obj, true);
+    if (res != LV_RESULT_OK)
+        return false;
+    slot->page = page;
+    return true;
+}
+
+static void still_slide_place(int32_t p0, int32_t p1)
+{
+    if (slide_still.pos[0] == p0 && slide_still.pos[1] == p1)
+        return;
+    slide_still.pos[0] = p0;
+    slide_still.pos[1] = p1;
+    lv_obj_invalidate(slide_still.canvas);
+}
+
+static void slide_anim_exec(void *var, int32_t x)
+{
+    still_slide_place(x, slide_still.slots[1].page >= 0 ? x + slide_still.anim_gap : 0);
+}
+
+static void still_slide_end(void)
+{
+    lv_anim_delete(&slide_still, slide_anim_exec);
+    slide_still.active = false;
+    slide_still.slots[0].page = -1;
+    slide_still.slots[1].page = -1;
+    lv_obj_set_hidden(slide_still.canvas, true);
+    for (int i = 0; i < PAGE_COUNT; i++)
+        lv_obj_set_hidden(ui.pages[i], i != (int)app.page);
+    if (slide_still.status_deferred) {
+        slide_still.status_deferred = false;
+        render_status();
+    }
+}
+
+static void slide_anim_done(lv_anim_t *a)
+{
+    still_slide_end();
+}
+
+static void slide_anim_start(int32_t from, int32_t to, int32_t gap, float speed)
+{
+    int32_t w = LV_MAX(lv_obj_get_width(ui.content), 1);
     int32_t distance = LV_ABS(to - from);
+    slide_still.anim_gap = gap;
+    lv_anim_delete(&slide_still, slide_anim_exec);
+    if (!distance) {
+        still_slide_end();
+        return;
+    }
     lv_anim_t a;
     lv_anim_init(&a);
-    lv_anim_set_var(&a, obj);
-    lv_anim_set_exec_cb(&a, slide_x);
+    lv_anim_set_var(&a, &slide_still);
+    lv_anim_set_exec_cb(&a, slide_anim_exec);
     lv_anim_set_values(&a, from, to);
-    if (speed > 0 && distance > 0) {
+    if (speed > 0) {
         long duration = lroundf(3 * (float)distance / speed);
         duration = LV_CLAMP(1, duration, 320);
-        slide_slope[page] = fminf(3, speed * duration / distance);
+        slide_slope = fminf(3, speed * duration / distance);
         lv_anim_set_duration(&a, (uint32_t)duration);
-        lv_anim_set_user_data(&a, &slide_slope[page]);
+        lv_anim_set_user_data(&a, &slide_slope);
         lv_anim_set_path_cb(&a, ui_ease_release);
     } else {
         lv_anim_set_duration(&a, LV_MAX(160, 320 * LV_MIN(distance, w) / w));
         lv_anim_set_path_cb(&a, ui_ease_slide);
     }
-    lv_anim_set_completed_cb(&a, slide_done);
+    lv_anim_set_completed_cb(&a, slide_anim_done);
     lv_anim_start(&a);
+}
+
+/* Keep the current page in slot zero when interrupting an animation. */
+static void slide_origin(int page)
+{
+    if (slide_still.slots[1].page != page)
+        return;
+    struct slide_slot slot = slide_still.slots[0];
+    slide_still.slots[0] = slide_still.slots[1];
+    slide_still.slots[1] = slot;
+    int32_t pos = slide_still.pos[0];
+    slide_still.pos[0] = slide_still.pos[1];
+    slide_still.pos[1] = pos;
+}
+
+static bool slide_pair(int current, int next, int32_t x, int32_t gap)
+{
+    struct slide_slot *slots = slide_still.slots;
+    if (next < 0)
+        slots[1].page = -1;
+    if ((slots[0].page != current && !snap_capture(&slots[0], current)) ||
+        (slots[1].page != next && !snap_capture(&slots[1], next))) {
+        still_slide_end();
+        return false;
+    }
+    if (!slide_still.active) {
+        lv_obj_set_hidden(ui.pages[current], true);
+        slide_still.active = true;
+        lv_obj_set_hidden(slide_still.canvas, false);
+    }
+    still_slide_place(x, x + gap);
+    return true;
 }
 
 void shell_show(enum page page)
@@ -785,13 +934,13 @@ void shell_show(enum page page)
     enum page previous = app.page;
     app.page = page;
     if (previous != page) {
-        lv_obj_t *old = ui.pages[previous], *now = ui.pages[page];
+        lv_obj_t *now = ui.pages[page];
         if (page_ops[previous]->hidden)
             page_ops[previous]->hidden();
-        lv_anim_delete(old, slide_x);
-        lv_anim_delete(now, slide_x);
-        bool was_hidden = lv_obj_is_hidden(now);
-        lv_obj_set_hidden(now, false);
+        lv_anim_delete(&slide_still, slide_anim_exec);
+        bool in_slot1 = slide_still.active && slide_still.slots[1].page == (int)page;
+        bool in_slot0 = slide_still.active && slide_still.slots[0].page == (int)page;
+        bool was_hidden = !in_slot0 && !in_slot1 && lv_obj_is_hidden(now);
         if (was_hidden)
             lv_obj_scroll_to_y(now, 0, LV_ANIM_OFF);
         /* Opening a slotted page from outside the bar slides the pages the way the
@@ -802,18 +951,6 @@ void shell_show(enum page page)
             slide_dir = pill_side;
         else
             slide_dir = page_position(page) > page_position(previous) ? 1 : -1;
-        if (theme.motion) {
-            /* A page a drag has brought in carries on from there. */
-            int32_t w = lv_obj_get_width(ui.content);
-            if (was_hidden || lv_obj_get_style_translate_x(now, 0) * slide_dir <= 0)
-                slide_x(now, slide_dir * w);
-            slide(previous, -slide_dir * w, slide_speed);
-            slide(page, 0, slide_speed);
-        } else {
-            lv_obj_set_hidden(old, true);
-            slide_x(old, 0);
-            slide_x(now, 0);
-        }
     }
     input_defocus();
     shell_title();
@@ -822,6 +959,21 @@ void shell_show(enum page page)
         page_ops[page]->status(app.status);
     if (page_ops[page]->shown)
         page_ops[page]->shown();
+    if (previous == page)
+        return;
+
+    int32_t w = lv_obj_get_width(ui.content);
+    if (!theme.motion || w <= 0) {
+        still_slide_end();
+        return;
+    }
+    slide_origin(previous);
+    int32_t from = slide_still.active ? slide_still.pos[0] : 0;
+    if (from * slide_dir > 0)
+        from = 0;
+    int32_t gap = slide_dir * w;
+    if (slide_pair(previous, page, from, gap))
+        slide_anim_start(from, -gap, gap, slide_speed);
 }
 
 static void menu_show(bool on);
@@ -902,7 +1054,7 @@ static void render_bar(const cJSON *st)
                               : !jtrue(m, "sim")     ? L("无 SIM 卡", "No SIM")
                                                      : L("搜索网络", "Searching"));
     ui_set_text(ui.bar_tech, jstr(m, "tech") ? tech_name(jstr(m, "tech")) : "--");
-    lv_obj_set_style_text_opa(ui.bar_tech, jtrue(st, "wan.up") ? LV_OPA_COVER : LV_OPA_40, 0);
+    ui_set_text_opa(ui.bar_tech, jtrue(st, "wan.up") ? LV_OPA_COVER : LV_OPA_40);
 
     int inserted = 0;
     const cJSON *sim, *single = NULL;
@@ -965,6 +1117,10 @@ static void render_status(void)
     lock_status(app.status);
     if (app.blank || lock_active() || phone_is_open())
         return;
+    if (slide_still.active) {
+        slide_still.status_deferred = true;
+        return;
+    }
     if (page_ops[app.page]->status)
         page_ops[app.page]->status(app.status);
 }
@@ -1556,6 +1712,7 @@ static struct {
     int peer;
     /* Where the page sat when the drag took it, and where it is now. */
     int32_t base, at;
+    bool capture_failed;
     struct {
         double time;
         int32_t x;
@@ -1599,32 +1756,21 @@ static int32_t swipe_finger(double now)
     return swipe.samples[last].x + (int32_t)lroundf(swipe_speed(now) * (float)ahead);
 }
 
-static void peer_park(void)
-{
-    if (swipe.peer >= 0 && swipe.peer != (int)app.page) {
-        lv_obj_set_hidden(ui.pages[swipe.peer], true);
-        slide_x(ui.pages[swipe.peer], 0);
-    }
-    swipe.peer = -1;
-}
-
 static void swipe_place(double now)
 {
     int32_t w = lv_obj_get_width(ui.content);
     swipe.at = LV_CLAMP(-w, swipe.base + swipe_finger(now) - swipe.start.x, w);
     int peer = swipe.at < 0 ? page_beside(1) : swipe.at > 0 ? page_beside(-1) : -1;
     if (peer != swipe.peer) {
-        peer_park();
-        if (peer >= 0) {
-            lv_anim_delete(ui.pages[peer], slide_x);
-            lv_obj_set_hidden(ui.pages[peer], false);
-            lv_obj_scroll_to_y(ui.pages[peer], 0, LV_ANIM_OFF);
-        }
         swipe.peer = peer;
+        if (peer >= 0) {
+            lv_obj_scroll_to_y(ui.pages[peer], 0, LV_ANIM_OFF);
+            if (app.status && page_ops[peer]->status)
+                page_ops[peer]->status(app.status);
+        }
     }
-    slide_x(ui.pages[app.page], swipe.at);
-    if (peer >= 0)
-        slide_x(ui.pages[peer], swipe.at + (swipe.at < 0 ? w : -w));
+    if (!swipe.capture_failed)
+        swipe.capture_failed = !slide_pair(app.page, peer, swipe.at, swipe.at < 0 ? w : -w);
 }
 
 static void motion_frame(lv_event_t *e)
@@ -1660,15 +1806,14 @@ static void swipe_release(double time)
             return;
         }
     }
-    if (theme.motion) {
+    if (theme.motion && slide_still.active) {
         float back = speed && !onward ? fabsf(speed) : 0;
-        slide(app.page, 0, back);
-        if (swipe.peer >= 0)
-            slide(swipe.peer, swipe.at < 0 ? w : -w, back);
+        int32_t gap = swipe.peer >= 0 ? (swipe.at < 0 ? w : -w) : 0;
         swipe.peer = -1;
+        slide_anim_start(swipe.at, 0, gap, back);
     } else {
-        slide_x(ui.pages[app.page], 0);
-        peer_park();
+        swipe.peer = -1;
+        still_slide_end();
     }
 }
 
@@ -1676,7 +1821,7 @@ void shell_swipe(bool pressed, lv_point_t p, double time)
 {
     if (swipe.active && swipe.axis == 'x' && swipe.page != app.page) {
         /* The page changed under the drag. */
-        peer_park();
+        swipe.peer = -1;
         swipe.active = false;
     }
     if (swipe.forward && (swipe.page != app.page || !pressed || input_touch_count() > 1)) {
@@ -1732,9 +1877,11 @@ void shell_swipe(bool pressed, lv_point_t p, double time)
             page_ops[app.page]->drag(false, p);
         }
         /* From here, so the page does not jump by the threshold. */
-        lv_obj_t *page = ui.pages[app.page];
-        lv_anim_delete(page, slide_x);
-        swipe.base = lv_obj_get_style_translate_x(page, 0);
+        lv_anim_delete(&slide_still, slide_anim_exec);
+        slide_origin(app.page);
+        swipe.capture_failed = false;
+        swipe.base = slide_still.active ? slide_still.pos[0] : 0;
+        swipe.peer = slide_still.slots[1].page;
         swipe.start = p;
     }
     if (swipe.axis == 'x') {
@@ -1770,6 +1917,8 @@ static void on_page(lv_event_t *e)
 
 static void menu_show(bool on)
 {
+    if (on)
+        still_slide_end();
     lv_obj_set_hidden(ui.menu, !on);
     if (on)
         lv_obj_move_foreground(ui.menu);
@@ -1779,6 +1928,8 @@ static lv_obj_t *page_button(lv_obj_t *parent, int page, int width)
 {
     lv_obj_t *b = lv_obj_create(parent);
     lv_obj_remove_style_all(b);
+    lv_obj_set_scrollable(b, false);
+    lv_obj_set_scrollbar_mode(b, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_size(b, width, LV_PCT(100));
     lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -1788,6 +1939,7 @@ static lv_obj_t *page_button(lv_obj_t *parent, int page, int width)
     lv_obj_set_style_text_color(b, theme.dim, 0);
     icon_create(b, page_ops[page]->icon, S(22));
     lv_obj_t *label = lv_label_create(b);
+    lv_obj_set_scrollbar_mode(label, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_style_text_font(label, F(10), 0);
     lv_label_set_text(label, page_label(page));
     lv_obj_set_clickable(b, true);
@@ -1799,6 +1951,8 @@ static lv_obj_t *tool_button(lv_obj_t *parent, const char *icon, int width, lv_e
 {
     lv_obj_t *b = lv_obj_create(parent);
     lv_obj_remove_style_all(b);
+    lv_obj_set_scrollable(b, false);
+    lv_obj_set_scrollbar_mode(b, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_size(b, width, 42);
     lv_obj_set_style_radius(b, 12, 0);
     lv_obj_set_style_bg_color(b, theme.button, LV_STATE_PRESSED);
@@ -1826,6 +1980,7 @@ static void build_bar(void)
     lv_obj_set_flex_align(ui.bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_gap(ui.bar, 5, 0);
     lv_obj_set_scrollable(ui.bar, false);
+    lv_obj_set_scrollbar_mode(ui.bar, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_clickable(ui.bar, false);
     lv_obj_set_hidden(ui.bar, !theme.status_bar);
 
@@ -1842,6 +1997,8 @@ static void build_bar(void)
     lv_obj_set_hidden(ui.bar_rec, !record_active());
     lv_obj_t *spacer = lv_obj_create(ui.bar);
     lv_obj_remove_style_all(spacer);
+    lv_obj_set_scrollable(spacer, false);
+    lv_obj_set_scrollbar_mode(spacer, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_flex_grow(spacer, 1);
     ui.bar_notes = ui_text(ui.bar, 10, false, theme.accent);
     ui.bar_sms = icon_create(ui.bar, "sms", 13);
@@ -1852,6 +2009,8 @@ static void build_bar(void)
     ui.bar_bars = bars_create(ui.bar, 15, 11);
     lv_obj_t *dual = lv_obj_create(ui.bar);
     lv_obj_remove_style_all(dual);
+    lv_obj_set_scrollable(dual, false);
+    lv_obj_set_scrollbar_mode(dual, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_size(dual, 15, 13);
     lv_obj_set_flex_flow(dual, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_gap(dual, 1, 0);
@@ -1860,6 +2019,8 @@ static void build_bar(void)
     lv_obj_set_hidden(dual, true);
     ui.bar_bat = lv_obj_create(ui.bar);
     lv_obj_remove_style_all(ui.bar_bat);
+    lv_obj_set_scrollable(ui.bar_bat, false);
+    lv_obj_set_scrollbar_mode(ui.bar_bat, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_size(ui.bar_bat, 22, 15);
     lv_obj_add_event_cb(ui.bar_bat, battery_draw, LV_EVENT_DRAW_MAIN, NULL);
     ui.bar_pct = ui_text(ui.bar, 10, false, theme.text);
@@ -1877,6 +2038,7 @@ static void build_toolbar(void)
     lv_obj_set_flex_flow(ui.toolbar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(ui.toolbar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollable(ui.toolbar, false);
+    lv_obj_set_scrollbar_mode(ui.toolbar, LV_SCROLLBAR_MODE_OFF);
     lv_obj_t *back_button = tool_button(ui.toolbar, "home", 30, on_back);
     ui.back_icon = lv_obj_get_child(back_button, 0);
     ui.title = ui_text(ui.toolbar, 18, true, theme.text);
@@ -1902,6 +2064,7 @@ static void build_nav(void)
     lv_obj_set_style_pad_gap(ui.nav, 3, 0);
     lv_obj_set_flex_flow(ui.nav, LV_FLEX_FLOW_ROW);
     lv_obj_set_scrollable(ui.nav, false);
+    lv_obj_set_scrollbar_mode(ui.nav, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_clickable(ui.nav, true);
     lv_obj_add_event_cb(ui.nav, on_nav, LV_EVENT_ALL, NULL);
 
@@ -1910,6 +2073,7 @@ static void build_nav(void)
     lv_obj_set_floating(ui.nav_pill, true);
     lv_obj_set_clickable(ui.nav_pill, false);
     lv_obj_set_scrollable(ui.nav_pill, false);
+    lv_obj_set_scrollbar_mode(ui.nav_pill, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_style_radius(ui.nav_pill, S(16), 0);
     lv_obj_set_style_bg_opa(ui.nav_pill, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(ui.nav_pill, lv_color_white(), 0);
@@ -2044,6 +2208,7 @@ static void build(void)
     lv_obj_set_size(ui.root, LV_PCT(100), LV_PCT(100));
     lv_obj_set_flex_flow(ui.root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scrollable(ui.root, false);
+    lv_obj_set_scrollbar_mode(ui.root, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_style_text_color(ui.root, theme.text, 0);
     wallpaper_reset();
     const lv_draw_buf_t *wallpaper = wallpaper_get(WALLPAPER_DESKTOP);
@@ -2083,6 +2248,7 @@ static void build(void)
     lv_obj_set_width(ui.content, LV_PCT(100));
     lv_obj_set_flex_grow(ui.content, 1);
     lv_obj_set_scrollable(ui.content, false);
+    lv_obj_set_scrollbar_mode(ui.content, LV_SCROLLBAR_MODE_OFF);
     for (int i = 0; i < PAGE_COUNT; i++) {
         ui.pages[i] = ui_page(ui.content);
         lv_obj_set_floating(ui.pages[i], true);
@@ -2098,6 +2264,16 @@ static void build(void)
         page_ops[i]->create(ui.pages[i]);
         lv_obj_set_hidden(ui.pages[i], i != (int)app.page);
     }
+    slide_still.canvas = lv_obj_create(ui.content);
+    lv_obj_remove_style_all(slide_still.canvas);
+    lv_obj_set_size(slide_still.canvas, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_floating(slide_still.canvas, true);
+    lv_obj_set_clickable(slide_still.canvas, false);
+    lv_obj_set_scrollable(slide_still.canvas, false);
+    lv_obj_set_scrollbar_mode(slide_still.canvas, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_add_event_cb(slide_still.canvas, slide_canvas_cover, LV_EVENT_COVER_CHECK, NULL);
+    lv_obj_add_event_cb(slide_still.canvas, slide_canvas_draw, LV_EVENT_DRAW_MAIN, NULL);
+    lv_obj_set_hidden(slide_still.canvas, true);
     build_menu();
     theme_cap(1);
     build_nav();
@@ -2154,6 +2330,8 @@ void shell_bar_lock_place(int32_t y, lv_opa_t opa)
 
 void shell_rebuild(void)
 {
+    lv_anim_delete(&slide_still, slide_anim_exec);
+    slide_still_free();
     torch_on_change(NULL);
     keyboard_close();
     power_menu_close();
