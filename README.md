@@ -174,7 +174,7 @@ Clash 核心按命令行的 `-d`、`-f` 找到配置，读取顶层的 `external
 同时按下音量加减键截图，写入 `/tmp/screen.png`；`kill -USR1 $(pidof ui)` 效果相同。
 同时长按音量加减键弹出录屏提示，确认后开始录制，再同时按下两键停止；视频保存在 `/tmp/record.mov`，最长一分钟。
 
-在电脑上截图、录屏、模拟触摸和按键见 [tools/](tools/README.md)。
+使用设备字体[在macOS原生窗口中操作页面或生成离线截图](tools/README.md#离线预览)，或通过 SSH 在设备上截图、录屏、模拟触摸和按键，见 [tools/](tools/README.md)。
 
 ## 范围
 

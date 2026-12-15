@@ -2,7 +2,9 @@
 
 #include <dirent.h>
 #include <fcntl.h>
+#ifdef __linux__
 #include <linux/input.h>
+#endif
 #include <stdio.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -18,6 +20,7 @@
 #define BITS(n) (((n) + 63) / 64)
 #define TEST(bits, n) (((bits)[(n) / 64] >> ((n) % 64)) & 1)
 
+#ifdef __linux__
 enum device_kind { DEVICE_KEYS, DEVICE_TOUCH };
 
 struct device {
@@ -28,6 +31,7 @@ struct device {
 
 static struct device devices[INPUT_MAX_DEVICES];
 static int device_count;
+#endif
 static bool star_key;
 
 static struct {
@@ -43,7 +47,9 @@ static struct {
 } touch = {.primary = -1};
 
 static lv_indev_t *touch_indev, *keypad_indev;
+#ifdef __linux__
 static int32_t width, height;
+#endif
 
 /* A touch that stops a coasting list, or moves further than a tap does, is not a click. */
 #define TAP_SLOP 12
@@ -216,6 +222,7 @@ void input_touch_take(void)
     lv_indev_wait_release(touch_indev);
 }
 
+#ifdef __linux__
 /* The kernel drops a position equal to the last one it reported, so a touch where
  * the previous one ended (before this program started) brings no coordinates:
  * start from the positions the device already holds. */
@@ -280,11 +287,16 @@ static void open_devices(void)
     closedir(dir);
 }
 
+#endif
 void input_init(lv_display_t *display)
 {
+#ifdef __linux__
     width = lv_display_get_horizontal_resolution(display);
     height = lv_display_get_vertical_resolution(display);
     open_devices();
+#else
+    star_key = true;
+#endif
 
     touch_indev = lv_indev_create();
     lv_indev_set_type(touch_indev, LV_INDEV_TYPE_POINTER);
@@ -299,6 +311,7 @@ void input_init(lv_display_t *display)
     lv_indev_set_mode(keypad_indev, LV_INDEV_MODE_EVENT);
 }
 
+#ifdef __linux__
 int input_poll_fds(struct pollfd *fds)
 {
     for (int i = 0; i < device_count; i++)
@@ -306,6 +319,7 @@ int input_poll_fds(struct pollfd *fds)
     return device_count;
 }
 
+#endif
 double input_touch_time(void)
 {
     return touch.time;
@@ -324,6 +338,7 @@ int input_touch_count(void)
     return n ? n : touch.legacy_down;
 }
 
+#ifdef __linux__
 static int32_t scale(int value, const struct input_absinfo *abs, int32_t size)
 {
     int span = abs->maximum - abs->minimum;
@@ -332,6 +347,8 @@ static int32_t scale(int value, const struct input_absinfo *abs, int32_t size)
     int32_t v = (int32_t)((int64_t)(value - abs->minimum) * (size - 1) / span);
     return v < 0 ? 0 : v >= size ? size - 1 : v;
 }
+
+static void pointer_report(int x, int y, bool pressed);
 
 static void touch_sync(const struct device *d)
 {
@@ -345,12 +362,18 @@ static void touch_sync(const struct device *d)
     }
     bool pressed = touch.primary >= 0 || touch.legacy_down;
     int slot = touch.primary >= 0 ? touch.primary : 0;
+    pointer_report(scale(touch.x[slot], &d->x, width), scale(touch.y[slot], &d->y, height), pressed);
+}
+#endif
+
+static void pointer_report(int x, int y, bool pressed)
+{
     if (!shell_touch_allowed()) {
         pressed = false;
         touch.primary = -1;
     }
     if (pressed)
-        touch.point = (lv_point_t){scale(touch.x[slot], &d->x, width), scale(touch.y[slot], &d->y, height)};
+        touch.point = (lv_point_t){x, y};
     bool was_pressed = touch.pressed;
     touch.pressed = pressed;
     if (pressed && !was_pressed) {
@@ -365,6 +388,14 @@ static void touch_sync(const struct device *d)
     lv_indev_read(touch_indev);
 }
 
+void input_pointer(int x, int y, bool pressed)
+{
+    touch.legacy_down = pressed;
+    touch.time = lv_tick_get();
+    pointer_report(x, y, pressed);
+}
+
+#ifdef __linux__
 static void touch_event(const struct device *d, const struct input_event *ev)
 {
     if (ev->type == EV_ABS) {
@@ -449,3 +480,4 @@ void input_dispatch(const struct pollfd *fds, int count)
             }
     }
 }
+#endif

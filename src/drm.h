@@ -5,6 +5,7 @@
 #include "lvgl.h"
 
 lv_display_t *drm_display_create(const char *path);
+lv_display_t *memory_display_create(uint16_t width, uint16_t height);
 int drm_display_fd(void);
 bool drm_display_can_draw(void);
 /* Milliseconds to the outstanding flip's deadline, or -1 with no pending flip. */

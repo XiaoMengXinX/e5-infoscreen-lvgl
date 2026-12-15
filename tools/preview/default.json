@@ -1,0 +1,37 @@
+{
+  "/status": {
+    "screen": {"lang": "zh", "idle": 0, "brightness": 120},
+    "battery": {"capacity": 82, "online": false, "status": "Discharging"},
+    "sims": [{"slot": 0, "present": true}, {"slot": 1, "present": true}],
+    "wifi": {"ssid": "E5-Preview", "enabled": true, "up": true, "state": "on"},
+    "clients": [],
+    "notifications": []
+  },
+  "POST /backlight": {"ok": true},
+  "/sms": {"messages": [
+    {"id": 1, "number": "10086", "time": "2026-12-15T10:00:00+08:00", "sim": "SIM1", "text": "本月套餐流量已使用80%，请留意剩余流量。", "unread": true}
+  ]},
+  "/traffic": {
+    "available": true, "interface_available": true,
+    "session": {"rx": 10485760, "tx": 524288},
+    "today": {"rx": 31457280, "tx": 1048576}, "today_used": 32505856,
+    "month": {"rx": 2147483648, "tx": 52428800}, "month_used": 2199912448,
+    "days": [{"date": "2026-12-15", "rx": 31457280, "tx": 1048576}]
+  },
+  "/plugins/phone/status": {"calls": [], "sim": {"card": 0}},
+  "/plugins/phone/history": {
+    "records": [
+      {"number": "13800000000", "card": 1, "direction": "incoming", "result": "missed", "started": 1797010000},
+      {"number": "+8613800000012", "card": 0, "direction": "outgoing", "result": "answered", "duration": 62, "started": 1797000000}
+    ]
+  },
+  "/settings": {"categories": [
+    {"id": "wifi_sleep", "label": {"zh": "Wi-Fi 休眠", "en": "Wi-Fi sleep"}},
+    {"id": "screen", "label": {"zh": "屏幕", "en": "Screen"}}
+  ]},
+  "/settings/wifi_sleep": {"items": [
+    {"id": "minutes", "type": "choice", "label": "Wi-Fi 休眠", "value": "10",
+     "options": [{"value": "10", "label": "10 分钟"}, {"value": "0", "label": "不休眠"}]}
+  ]},
+  "/settings/screen": {"items": [{"id": "brightness", "type": "number", "label": "亮度", "value": 120}]}
+}

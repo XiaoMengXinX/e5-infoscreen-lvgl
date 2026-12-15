@@ -58,19 +58,25 @@ static FT_Face open_face(const char *const *paths, const char *family)
     return NULL;
 }
 
+#ifdef __APPLE__
+#define FONT_DIR "fonts/"
+#else
+#define FONT_DIR "/usr/share/fonts/"
+#endif
+
 void font_init(void)
 {
     static const char *const regular[] = {
-        "/usr/share/fonts/e5-noto/NotoSansCJK-Regular.ttc",
+        FONT_DIR "e5-noto/NotoSansCJK-Regular.ttc",
         "/mnt/e5-disk/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
         NULL,
     };
     static const char *const bold[] = {
-        "/usr/share/fonts/e5-noto/NotoSansCJK-Bold.ttc",
+        FONT_DIR "e5-noto/NotoSansCJK-Bold.ttc",
         "/mnt/e5-disk/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
         NULL,
     };
-    static const char *const latin[] = {"/usr/share/fonts/ttf-dejavu/DejaVuSans.ttf", NULL};
+    static const char *const latin[] = {FONT_DIR "ttf-dejavu/DejaVuSans.ttf", NULL};
     /* Light text on dark backgrounds looks thin when coverage is blended linearly. */
     for (int i = 0; i < 256; i++)
         coverage[i] = (uint8_t)(255.0 * pow(i / 255.0, 0.8) + 0.5);

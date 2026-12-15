@@ -16,7 +16,11 @@
 #include "wallpaper.h"
 #include "util.h"
 
+#ifdef __APPLE__
+#define CALL_HISTORY "history"
+#else
 #define CALL_HISTORY "/usr/libexec/e5-call-history"
+#endif
 
 #define TONES 32
 /* LVGL's long-press time, which the on-screen delete key uses. */

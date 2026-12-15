@@ -23,7 +23,11 @@ static char *clients_signature;
 
 bool hotspot_sleeping(void)
 {
+#ifdef __APPLE__
+    return !access("sleep.json", F_OK);
+#else
     return !access("/run/unisoc-wifi-sleep/sleep.json", F_OK);
+#endif
 }
 
 void hotspot_wake(void)

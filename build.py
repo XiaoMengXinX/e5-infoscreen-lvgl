@@ -95,10 +95,8 @@ def image():
     return tag
 
 
-def build():
-    archives = {name: fetch(name) for name in SOURCES}
+def generate_headers(gen):
     stamp, commit = version_info()
-    gen = OUT / 'gen'
     gen.mkdir(parents=True, exist_ok=True)
     generated = {
         'platform_errors.h': platform_errors(),
@@ -111,18 +109,27 @@ def build():
         header = gen / name
         if not header.exists() or header.read_text(encoding='utf-8') != content:
             header.write_text(content, encoding='utf-8')
+    return stamp, commit
+
+
+def build(preview=False):
+    archives = {name: fetch(name) for name in SOURCES}
+    stamp, commit = generate_headers(OUT / 'gen')
+    target = 'e5-preview' if preview else 'e5-infoscreen-ui'
     script = ' && '.join([
         'mkdir -p /out/deps /out/build',
         *[f'([ -d /out/deps/{SOURCES[n][3]} ] || tar -xzf /cache/{archives[n].name} -C /out/deps)' for n in SOURCES],
         'cmake -S /src -B /out/build -G Ninja -DCMAKE_BUILD_TYPE=Release'
         f' -DLVGL_DIR=/out/deps/{SOURCES["lvgl"][3]} -DCJSON_DIR=/out/deps/{SOURCES["cjson"][3]} -DGEN_DIR=/out/gen',
-        'ninja -C /out/build',
-        'cp /out/build/e5-infoscreen-ui /out/e5-infoscreen-ui',
+        f'ninja -C /out/build {target}',
+        f'cp /out/build/{target} /out/{target}',
     ])
     subprocess.run(['docker', 'run', '--rm', '--platform', 'linux/arm64',
                     '-v', f'{HERE}:/src:ro', '-v', f'{OUT / "cache"}:/cache:ro', '-v', f'{OUT}:/out',
                     image(), 'sh', '-c', script], check=True)
-    binary = OUT / 'e5-infoscreen-ui'
+    binary = OUT / target
+    if preview:
+        return binary
     data = binary.read_bytes()
     if data[:6] != b'\x7fELF\x02\x01' or int.from_bytes(data[18:20], 'little') != 183:
         raise ValueError('Expected an arm64 ELF')

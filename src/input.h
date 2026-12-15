@@ -10,6 +10,7 @@
 #define INPUT_MAX_DEVICES 12
 
 void input_init(lv_display_t *display);
+void input_pointer(int x, int y, bool pressed);
 int input_poll_fds(struct pollfd *fds);
 void input_dispatch(const struct pollfd *fds, int count);
 int input_touch_count(void);

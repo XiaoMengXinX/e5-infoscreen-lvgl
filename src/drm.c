@@ -1,7 +1,9 @@
 #include "drm.h"
 
+#ifdef __linux__
 #include <drm.h>
 #include <drm_mode.h>
+#endif
 #include <errno.h>
 #include <stdbool.h>
 #include <fcntl.h>
@@ -23,7 +25,11 @@ struct buffer {
 static struct {
     int fd;
     uint32_t crtc, connector;
+#ifdef __linux__
     struct drm_mode_modeinfo mode;
+#else
+    struct { uint16_t hdisplay, vdisplay; } mode;
+#endif
     struct buffer buffers[3];
     uint8_t *render;
     const uint8_t *shown;
@@ -45,6 +51,7 @@ static struct {
     uint32_t frames;
 } drm = {.fd = -1, .ready = -1, .writing = -1};
 
+#ifdef __linux__
 static void present_ready(void);
 
 static int io(unsigned long request, void *arg)
@@ -181,11 +188,6 @@ void drm_display_dispatch(void)
     present_ready();
 }
 
-double drm_display_period(void)
-{
-    return drm.period_ms;
-}
-
 static double mode_period(const struct drm_mode_modeinfo *mode)
 {
     if (!mode->clock || !mode->htotal || !mode->vtotal)
@@ -311,6 +313,13 @@ lv_display_t *drm_display_create(const char *path)
     return display;
 }
 
+#endif
+
+double drm_display_period(void)
+{
+    return drm.period_ms;
+}
+
 const uint8_t *drm_display_front(uint32_t *pitch)
 {
     *pitch = drm.shown_pitch;
@@ -326,6 +335,29 @@ void drm_display_size(uint32_t *width, uint32_t *height)
 {
     *width = drm.mode.hdisplay;
     *height = drm.mode.vdisplay;
+}
+
+static void memory_flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
+{
+    drm.frames++;
+    lv_display_flush_ready(display);
+}
+
+lv_display_t *memory_display_create(uint16_t width, uint16_t height)
+{
+    drm.mode.hdisplay = width;
+    drm.mode.vdisplay = height;
+    drm.period_ms = 1000.0 / 60;
+    drm.shown_pitch = drm.buffers[0].pitch = width * 4;
+    uint32_t bytes = height * drm.shown_pitch;
+    drm.shown = drm.buffers[0].map = calloc(1, bytes);
+    if (!drm.shown)
+        return NULL;
+    lv_display_t *display = lv_display_create(width, height);
+    lv_display_set_color_format(display, LV_COLOR_FORMAT_XRGB8888);
+    lv_display_set_buffers(display, drm.buffers[0].map, NULL, bytes, LV_DISPLAY_RENDER_MODE_FULL);
+    lv_display_set_flush_cb(display, memory_flush);
+    return display;
 }
 
 bool drm_display_save(const char *path)

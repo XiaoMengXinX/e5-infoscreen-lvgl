@@ -312,8 +312,8 @@ static void screenshot(void)
     lv_obj_set_hidden(ui.toast, true);
     lv_refr_now(NULL);
     bool saved = drm_display_save(SCREENSHOT_PATH);
-    toast(saved ? L("截图已保存到 " SCREENSHOT_PATH, "Screenshot saved to " SCREENSHOT_PATH)
-                : L("截图失败", "Screenshot failed"));
+    toast("%s", saved ? L("截图已保存到 " SCREENSHOT_PATH, "Screenshot saved to " SCREENSHOT_PATH)
+                      : L("截图失败", "Screenshot failed"));
 }
 
 static void chord_hold(lv_timer_t *t)
@@ -508,9 +508,13 @@ static const char *page_label(int page)
 
 static double now_ms(void)
 {
+#ifdef __APPLE__
+    return lv_tick_get();
+#else
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return ts.tv_sec * 1e3 + ts.tv_nsec / 1e6;
+#endif
 }
 
 static void navigate(int page);

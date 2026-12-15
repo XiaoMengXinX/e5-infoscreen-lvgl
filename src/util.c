@@ -341,6 +341,7 @@ void usb_device_name(const cJSON *d, char *out, size_t size)
         snprintf(out, size, "%s · %s", L("USB 网卡", "USB Ethernet"), name);
 }
 
+#ifdef __linux__
 void uci_get(const char *option, char *out, size_t size)
 {
     char command[160];
@@ -414,3 +415,4 @@ void shared_option_set(const char *name, const char *plugin, const char *setting
              plugin, plugin, plugin, setting, value, plugin);
     system(command);
 }
+#endif
