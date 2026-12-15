@@ -458,7 +458,7 @@ static void status(const cJSON *st)
     lv_color_t color;
     bool offline = wan_word(st, &word, &color);
     ui_set_text(ui.wan_word, word);
-    lv_obj_set_style_text_color(ui.wan_word, color, 0);
+    ui_set_text_color(ui.wan_word, color);
     /* Disabled, the card takes neither presses nor the key focus. */
     lv_obj_set_state(ui.wan_card, LV_STATE_DISABLED, !offline);
     const char *hint = offline ? L(" · 双击重连", " · Double-tap to reconnect") : "";
@@ -477,7 +477,7 @@ static void status(const cJSON *st)
                    : hotspot_sleeping() ? L("休眠中", "Asleep")
                    : state && !strcmp(state, "failed") ? L("未启动", "Not running") : L("启动中", "Starting");
     ui_set_text(ui.wifi_word, ws);
-    lv_obj_set_style_text_color(ui.wifi_word, enabled && up ? theme.good : enabled ? theme.fair : theme.text, 0);
+    ui_set_text_color(ui.wifi_word, enabled && up ? theme.good : enabled ? theme.fair : theme.text);
     if (jstr(w, "ssid"))
         ui_set_fmt(ui.wifi, " · %s", jstr(w, "ssid"));
     else
@@ -516,7 +516,7 @@ static void status(const cJSON *st)
         ui_set_fmt(ui.power_word, "%s%g mA", ma >= 20 ? "+" : "", ma);
     else
         ui_set_text(ui.power_word, "--");
-    lv_obj_set_style_text_color(ui.power_word, has_ma && ma >= 20 ? theme.good : has_ma && ma <= -20 ? theme.fair : theme.text, 0);
+    ui_set_text_color(ui.power_word, has_ma && ma >= 20 ? theme.good : has_ma && ma <= -20 ? theme.fair : theme.text);
     if (jnum(bat, "voltage_mv", &mv))
         ui_set_fmt(ui.power, " · %.2f V", mv / 1000);
     else

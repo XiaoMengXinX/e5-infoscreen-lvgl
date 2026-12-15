@@ -38,6 +38,10 @@ void ui_figure(lv_obj_t *parent, const char *title, lv_obj_t **value, lv_obj_t *
 
 void ui_set_text(lv_obj_t *label, const char *text);
 void ui_set_fmt(lv_obj_t *label, const char *fmt, ...);
+void ui_set_text_color(lv_obj_t *obj, lv_color_t color);
+void ui_set_bg_color(lv_obj_t *obj, lv_color_t color, lv_style_selector_t sel);
+void ui_set_text_opa(lv_obj_t *obj, lv_opa_t opa);
+void ui_set_opa(lv_obj_t *obj, lv_opa_t opa);
 void ui_button_text(lv_obj_t *button, const char *text);
 void ui_meter_set(struct ui_meter *meter, const char *text, int percent, lv_color_t color);
 void ui_focusable(lv_obj_t *obj);

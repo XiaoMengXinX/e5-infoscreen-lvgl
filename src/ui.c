@@ -10,11 +10,50 @@
 #include "keyboard.h"
 #include "theme.h"
 
+static struct {
+    bool ready;
+    lv_color_t surface, button, accent;
+    lv_opa_t surface_opa;
+    lv_style_t focus, card, button_main, button_pressed, row_pressed, disabled;
+} styles;
+
+static void sync_styles(void)
+{
+    if (styles.ready && lv_color_eq(styles.surface, theme.surface) &&
+        lv_color_eq(styles.button, theme.button) && lv_color_eq(styles.accent, theme.accent) &&
+        styles.surface_opa == theme.surface_opa)
+        return;
+    if (!styles.ready) {
+        lv_style_init(&styles.focus);
+        lv_style_init(&styles.card);
+        lv_style_init(&styles.button_main);
+        lv_style_init(&styles.button_pressed);
+        lv_style_init(&styles.row_pressed);
+        lv_style_init(&styles.disabled);
+        lv_style_set_outline_width(&styles.focus, 2);
+        lv_style_set_outline_pad(&styles.focus, -2);
+        lv_style_set_bg_opa(&styles.button_main, LV_OPA_COVER);
+        lv_style_set_opa(&styles.disabled, LV_OPA_50);
+        styles.ready = true;
+    }
+    styles.surface = theme.surface;
+    styles.button = theme.button;
+    styles.accent = theme.accent;
+    styles.surface_opa = theme.surface_opa;
+    lv_style_set_outline_color(&styles.focus, theme.accent);
+    lv_style_set_bg_color(&styles.card, theme.surface);
+    lv_style_set_bg_opa(&styles.card, theme.surface_opa);
+    lv_style_set_bg_color(&styles.button_main, theme.button);
+    lv_style_set_bg_color(&styles.button_pressed, lv_color_mix(lv_color_white(), theme.button, 40));
+    lv_style_set_bg_color(&styles.row_pressed, lv_color_mix(lv_color_white(), theme.surface, 30));
+}
+
 static void bare(lv_obj_t *obj)
 {
     lv_obj_remove_style_all(obj);
     lv_obj_set_clickable(obj, false);
     lv_obj_set_scrollable(obj, false);
+    lv_obj_set_scrollbar_mode(obj, LV_SCROLLBAR_MODE_OFF);
 }
 
 lv_obj_t *ui_box(lv_obj_t *parent, lv_flex_flow_t flow, int gap)
@@ -41,6 +80,8 @@ lv_obj_t *ui_page(lv_obj_t *parent)
     lv_obj_t *page = lv_obj_create(parent);
     lv_obj_remove_style_all(page);
     lv_obj_set_size(page, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_color(page, theme.bg, 0);
+    lv_obj_set_style_bg_opa(page, theme.desktop_wallpaper ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
     lv_obj_set_flex_flow(page, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_top(page, S(theme.compact ? 5 : 8), 0);
     lv_obj_set_style_pad_hor(page, S(12), 0);
@@ -60,9 +101,9 @@ int ui_stack_gap(void)
 
 lv_obj_t *ui_card(lv_obj_t *parent)
 {
+    sync_styles();
     lv_obj_t *card = ui_box(parent, LV_FLEX_FLOW_COLUMN, 6);
-    lv_obj_set_style_bg_color(card, theme.surface, 0);
-    lv_obj_set_style_bg_opa(card, theme.surface_opa, 0);
+    lv_obj_add_style(card, &styles.card, 0);
     lv_obj_set_style_radius(card, S(theme.compact ? 12 : 15), 0);
     lv_obj_set_style_pad_ver(card, S(theme.compact ? 9 : 12), 0);
     lv_obj_set_style_pad_hor(card, S(theme.compact ? 11 : 12), 0);
@@ -72,6 +113,7 @@ lv_obj_t *ui_card(lv_obj_t *parent)
 lv_obj_t *ui_text(lv_obj_t *parent, int size, bool bold, lv_color_t color)
 {
     lv_obj_t *label = lv_label_create(parent);
+    lv_obj_set_scrollbar_mode(label, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_style_text_font(label, bold ? FB(size) : F(size), 0);
     lv_obj_set_style_text_color(label, color, 0);
     lv_label_set_text_static(label, "");
@@ -94,9 +136,8 @@ lv_obj_t *ui_kv(lv_obj_t *card, const char *label)
 
 static void focus_style(lv_obj_t *obj)
 {
-    lv_obj_set_style_outline_color(obj, theme.accent, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_outline_width(obj, 2, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_outline_pad(obj, -2, LV_STATE_FOCUS_KEY);
+    sync_styles();
+    lv_obj_add_style(obj, &styles.focus, LV_STATE_FOCUS_KEY);
 }
 
 static void fill_button(lv_obj_t *button, lv_color_t bg, lv_color_t fg)
@@ -212,12 +253,13 @@ lv_obj_t *ui_labeled_field(lv_obj_t *parent, const char *label, uint32_t max)
 
 lv_obj_t *ui_button(lv_obj_t *parent, const char *text, lv_event_cb_t cb, void *ctx)
 {
+    sync_styles();
     lv_obj_t *button = lv_button_create(parent);
     lv_obj_remove_style_all(button);
-    lv_obj_set_style_bg_color(button, theme.button, 0);
-    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(button, lv_color_mix(lv_color_white(), theme.button, 40), LV_STATE_PRESSED);
-    lv_obj_set_style_opa(button, LV_OPA_50, LV_STATE_DISABLED);
+    lv_obj_set_scrollbar_mode(button, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_add_style(button, &styles.button_main, 0);
+    lv_obj_add_style(button, &styles.button_pressed, LV_STATE_PRESSED);
+    lv_obj_add_style(button, &styles.disabled, LV_STATE_DISABLED);
     lv_obj_set_style_radius(button, S(11), 0);
     lv_obj_set_style_pad_ver(button, S(10), 0);
     lv_obj_set_style_pad_hor(button, S(12), 0);
@@ -350,9 +392,14 @@ static void cap_name(lv_event_t *e)
 lv_obj_t *ui_row(lv_obj_t *parent, const char *icon, const char *label, const char *value, unsigned flags,
                  lv_event_cb_t cb, void *ctx)
 {
+    sync_styles();
     lv_obj_t *row = ui_box(parent, LV_FLEX_FLOW_ROW, 10);
-    lv_obj_set_style_bg_color(row, (flags & ROW_DANGER) ? theme.danger : theme.surface, 0);
-    lv_obj_set_style_bg_opa(row, theme.surface_opa, 0);
+    if (flags & ROW_DANGER) {
+        lv_obj_set_style_bg_color(row, theme.danger, 0);
+        lv_obj_set_style_bg_opa(row, theme.surface_opa, 0);
+    } else {
+        lv_obj_add_style(row, &styles.card, 0);
+    }
     lv_obj_set_style_radius(row, S(12), 0);
     lv_obj_set_style_pad_hor(row, S(theme.compact ? 11 : 12), 0);
     lv_obj_set_style_pad_ver(row, S(theme.compact ? 9 : 12), 0);
@@ -382,8 +429,8 @@ lv_obj_t *ui_row(lv_obj_t *parent, const char *icon, const char *label, const ch
         lv_label_set_text_static(ui_text(row, 16, false, theme.dim), "›");
     if (!(flags & ROW_INFO)) {
         lv_obj_set_clickable(row, true);
-        lv_obj_set_style_bg_color(row, lv_color_mix(lv_color_white(), theme.surface, 30), LV_STATE_PRESSED);
-        lv_obj_set_style_opa(row, LV_OPA_50, LV_STATE_DISABLED);
+        lv_obj_add_style(row, &styles.row_pressed, LV_STATE_PRESSED);
+        lv_obj_add_style(row, &styles.disabled, LV_STATE_DISABLED);
         if (cb)
             lv_obj_add_event_cb(row, cb, LV_EVENT_CLICKED, ctx);
         ui_focusable(row);
@@ -415,8 +462,33 @@ struct ui_meter ui_meter(lv_obj_t *parent, const char *title)
 void ui_meter_set(struct ui_meter *m, const char *text, int percent, lv_color_t color)
 {
     ui_set_text(m->value, text);
-    lv_bar_set_value(m->bar, percent, LV_ANIM_OFF);
-    lv_obj_set_style_bg_color(m->bar, color, LV_PART_INDICATOR);
+    if (lv_bar_get_value(m->bar) != percent)
+        lv_bar_set_value(m->bar, percent, LV_ANIM_OFF);
+    ui_set_bg_color(m->bar, color, LV_PART_INDICATOR);
+}
+
+void ui_set_text_color(lv_obj_t *obj, lv_color_t color)
+{
+    if (!lv_color_eq(lv_obj_get_style_text_color(obj, 0), color))
+        lv_obj_set_style_text_color(obj, color, 0);
+}
+
+void ui_set_bg_color(lv_obj_t *obj, lv_color_t color, lv_style_selector_t sel)
+{
+    if (!lv_color_eq(lv_obj_get_style_bg_color(obj, sel), color))
+        lv_obj_set_style_bg_color(obj, color, sel);
+}
+
+void ui_set_text_opa(lv_obj_t *obj, lv_opa_t opa)
+{
+    if (lv_obj_get_style_text_opa(obj, 0) != opa)
+        lv_obj_set_style_text_opa(obj, opa, 0);
+}
+
+void ui_set_opa(lv_obj_t *obj, lv_opa_t opa)
+{
+    if (lv_obj_get_style_opa(obj, 0) != opa)
+        lv_obj_set_style_opa(obj, opa, 0);
 }
 
 void ui_set_text(lv_obj_t *label, const char *text)

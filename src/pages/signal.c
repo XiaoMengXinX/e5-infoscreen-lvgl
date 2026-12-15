@@ -129,7 +129,7 @@ static void render_sims(const cJSON *st)
         const char *op = operator_name(jstr(sim, "operator"));
         ui_set_text(ui.sims[slot].op, op ? op : L("待获取运营商", "Operator unavailable"));
         ui_set_text(ui.sims[slot].role, data ? L("数据卡", "Data") : L("副卡", "Secondary"));
-        lv_obj_set_style_text_color(ui.sims[slot].slot, data ? theme.accent : theme.text, 0);
+        ui_set_text_color(ui.sims[slot].slot, data ? theme.accent : theme.text);
         ui_set_text(ui.sims[slot].state, registration(jstr(sim, "registration")));
         ui_set_text(ui.sims[slot].radio, jstr_or(sim, "radio_label", "—"));
         double rsrp;

@@ -137,14 +137,14 @@ static void status(const cJSON *st)
     bool enabled = jtrue(w, "enabled"), up = jtrue(w, "up");
     bool on = wifi_pending >= 0 ? wifi_pending : enabled;
     ui_button_text(ui.toggle, on ? L("开", "On") : L("关", "Off"));
-    lv_obj_set_style_bg_color(ui.toggle, on ? theme.accent : theme.button, 0);
-    lv_obj_set_style_text_color(lv_obj_get_child(ui.toggle, 0), on ? theme.bg : theme.text, 0);
+    ui_set_bg_color(ui.toggle, on ? theme.accent : theme.button, 0);
+    ui_set_text_color(lv_obj_get_child(ui.toggle, 0), on ? theme.bg : theme.text);
     const char *state = jstr(w, "state");
     if (wifi_pending >= 0 && wifi_pending == enabled && (!enabled || up || (state && !strcmp(state, "failed"))))
         wifi_pending = -1;
 
     bool live = enabled && up;
-    lv_obj_set_style_opa(ui.qr, live ? LV_OPA_COVER : LV_OPA_20, 0);
+    ui_set_opa(ui.qr, live ? LV_OPA_COVER : LV_OPA_20);
     lv_obj_set_hidden(ui.qr_off, live);
     char error[256];
     const char *raw = jstr(w, "error");
@@ -158,7 +158,7 @@ static void status(const cJSON *st)
     char key[256];
     snprintf(key, sizeof key, "%s|%d|%d|%g", jstr_or(w, "ssid", ""), jtrue(w, "secured"),
              jtrue(w, "hidden"), jnum_or(w, "qr_revision", 0));
-    if (jstr(w, "ssid") && strcmp(key, qr_for)) {
+    if (app.page == PAGE_HOTSPOT && jstr(w, "ssid") && strcmp(key, qr_for)) {
         snprintf(qr_for, sizeof qr_for, "%s", key);
         shell_page_loading(PAGE_HOTSPOT, true);
         api_get_text("/qr", qr_loaded, NULL);
@@ -244,14 +244,12 @@ static void create(lv_obj_t *page)
         api_get("/wifi-key", key_loaded, NULL);
 }
 
-static void shown(void)
+static void hidden(void)
 {
     qr_for[0] = 0;
-    if (app.status)
-        status(app.status);
 }
 
 const struct page_ops hotspot_page = {
     .icon = "wifi", .zh = "热点", .en = "Hotspot",
-    .create = create, .shown = shown, .status = status,
+    .create = create, .hidden = hidden, .status = status,
 };
