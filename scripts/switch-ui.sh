@@ -9,7 +9,13 @@ case "$1" in
 lvgl)
     [ -f $dir/ui ] || { echo "missing $dir/ui" >&2; exit 1; }
     chmod 755 $dir/ui
-    [ -e $dir/session.webkit ] || cp -p $dir/session $dir/session.webkit
+    if ! grep -q '^exec /usr/libexec/e5-infoscreen/ui$' "$dir/session"; then
+        cp -p "$dir/session" "$dir/session.webkit"
+    fi
+    web=/usr/share/e5-infoscreen/www/plugins/lvgl
+    if [ ! -e "$web" ] && [ ! -L "$web" ] && [ ! -d /etc/e5-infoscreen/plugins/lvgl ]; then
+        ln -s "$dir/lvgl" "$web"
+    fi
     cat > $dir/session.new <<'SESSION'
 #!/bin/sh
 TZ=$(cat /etc/TZ 2>/dev/null)
@@ -47,7 +53,27 @@ SERVICE
     ;;
 webkit)
     [ -e $dir/session.webkit ] || { echo "missing $dir/session.webkit" >&2; exit 1; }
-    cp -p $dir/session.webkit $dir/session.new
+    if [ -x "$dir/output-power" ] && grep -q '^export HOME=' "$dir/session.webkit" &&
+        grep -q '^/usr/bin/cage .* -- /usr/bin/cog ' "$dir/session.webkit"; then
+        sed '
+            /^export HOME=/a\
+if [ "${1:-}" = --client ]; then\
+    shift\
+    /usr/libexec/e5-infoscreen/output-power session || exit 1\
+    echo "$WAYLAND_DISPLAY" > "$XDG_RUNTIME_DIR/display"\
+    exec "$@"\
+fi\
+rm -f "$XDG_RUNTIME_DIR/display"
+            /^on_term() {/a\
+    rm -f "$XDG_RUNTIME_DIR/display"
+            s| -- /usr/bin/cog | -- /usr/libexec/e5-infoscreen/session --client /usr/bin/cog |
+            /^rc=\$?/a\
+rm -f "$XDG_RUNTIME_DIR/display"
+        ' "$dir/session.webkit" > "$dir/session.new"
+        chmod 755 "$dir/session.new"
+    else
+        cp -p $dir/session.webkit $dir/session.new
+    fi
     mv $dir/session.new $dir/session
     if [ -e /etc/init.d/e5-infoscreen-sim ]; then
         /etc/init.d/e5-infoscreen-sim disable

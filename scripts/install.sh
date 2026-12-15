@@ -36,5 +36,6 @@ echo "Connecting to $target. If ssh asks, enter the device's password."
 echo "Uploading the program, then installing it and restarting the screen."
 $ssh "$target" "cat > $dir/ui.new" <"$binary"
 # switch-ui stays on the device for the screens' own switches between interfaces.
-$ssh "$target" "cd $dir && cat > switch-ui.new && chmod 755 switch-ui.new && mv switch-ui.new switch-ui && mv ui.new ui && ./switch-ui lvgl" <"$here/switch-ui.sh"
+COPYFILE_DISABLE=1 tar -C "$here" -cf - switch-ui.sh lvgl |
+    $ssh "$target" "cd $dir && tar -xf - && chmod 755 switch-ui.sh && mv switch-ui.sh switch-ui && mv ui.new ui && ./switch-ui lvgl"
 echo "done: installed on $target"

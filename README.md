@@ -113,7 +113,7 @@ python3 stage.py <rootfs>
 
 ### 装到已运行的设备
 
-从 Release 下载 zip 并解压，在电脑上运行安装脚本，按提示输入设备地址（直接回车即为 `192.168.9.1`，以 root 登录）。电脑上需要有 ssh。
+从 Release 下载 zip 并解压，在电脑上运行安装脚本，按提示输入设备地址（直接回车即为 `192.168.9.1`，以 root 登录）。电脑上需要有 ssh 和 tar。
 
 ```sh
 ./install.sh                          # macOS、Linux
@@ -121,7 +121,7 @@ install.bat                           # Windows
 ./install.sh root@192.168.1.1         # 直接指定设备
 ```
 
-安装后，在 设置 → 系统 → 切换到网页界面 可以切到网页版；网页版安装 [LVGL 桌面](https://github.com/XiaoMengXinX/infoscreen-plugins/tree/lvgl-switch/plugins/lvgl) 应用后可以切换回来。
+在“设置 → 系统 → 切换到网页界面”切到网页版。安装脚本会自动添加[LVGL 桌面](https://github.com/XiaoMengXinX/infoscreen-plugins/tree/lvgl-switch/plugins/lvgl)应用，打开它即可切回。已单独安装的同名应用会保留。
 
 卸载会切回网页界面，并删除本程序及其缓存、设置和开机服务；网页版 SIM 卡应用和网速测试插件仍在使用的菜单缓存、设置和测速程序会保留：
 

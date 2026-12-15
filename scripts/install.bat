@@ -31,7 +31,7 @@ echo Step 1/2: uploading the program to %target%. If ssh asks, enter the device'
 ssh "%target%" "cat > /usr/libexec/e5-infoscreen/ui.new" < "%binary%" || goto failed
 echo Step 2/2: installing it and restarting the screen. If ssh asks, enter the password again.
 rem switch-ui stays on the device for the screens' own switches between interfaces.
-ssh "%target%" "cd /usr/libexec/e5-infoscreen && cat > switch-ui.new && chmod 755 switch-ui.new && mv switch-ui.new switch-ui && mv ui.new ui && ./switch-ui lvgl" < "%here%switch-ui.sh" || goto failed
+tar -cf - -C "%here%." switch-ui.sh lvgl | ssh "%target%" "cd /usr/libexec/e5-infoscreen && tar -xf - && chmod 755 switch-ui.sh && mv switch-ui.sh switch-ui && mv ui.new ui && ./switch-ui lvgl" || goto failed
 echo done: installed on %target%
 set "status=0"
 goto finish

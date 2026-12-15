@@ -3,6 +3,10 @@
 # what it kept, leaving the web interface as it was.
 dir=/usr/libexec/e5-infoscreen
 plugins=/usr/share/e5-infoscreen/www/plugins
+if [ "$(readlink "$plugins/lvgl")" = "$dir/lvgl" ]; then
+    rm "$plugins/lvgl"
+fi
+rm -rf "$dir/lvgl"
 rm -f $dir/ui $dir/switch-ui $dir/session.webkit /tmp/e5-stk.log /tmp/e5-stk.log.old
 rm -f /etc/e5-infoscreen/ui.backup
 uci -q delete e5-infoscreen.main.lock_keys
