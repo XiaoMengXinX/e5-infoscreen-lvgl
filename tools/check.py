@@ -15,7 +15,7 @@ subprocess.run([sys.executable, str(ROOT / 'tests/lpac_bridge.py')], check=True)
 subprocess.run([sys.executable, str(ROOT / 'tests/camera_driver.py')], check=True)
 lvgl = '/out/deps/' + build['SOURCES']['lvgl'][3]
 cjson = '/out/deps/' + build['SOURCES']['cjson'][3]
-flags = ['cc', '-O2', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter',
+flags = ['cc', '-O2', '-fno-lto', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter',
          '-DLV_CONF_INCLUDE_SIMPLE', '-I/out/gen', '-I/src', '-I/src/src', '-I' + lvgl, '-I' + cjson,
          '-I/usr/include/libdrm', '-ffunction-sections', '-fdata-sections']
 commands = ['mkdir -p /out/tests']

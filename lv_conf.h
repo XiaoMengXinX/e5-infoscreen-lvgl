@@ -14,11 +14,18 @@
 /* Lines break at spaces, not inside numbers such as "33.1°C". */
 #define LV_TXT_BREAK_CHARS " ,;:-_)]}"
 
-#define LV_USE_OS LV_OS_PTHREAD
-#define LV_DRAW_SW_DRAW_UNIT_CNT 4
+#define LV_USE_OS LV_OS_NONE
+#define LV_DRAW_SW_DRAW_UNIT_CNT 1
 #define LV_USE_DRAW_SW_ASM LV_DRAW_SW_ASM_NEON
-/* Text drawn straight to a layer renders its glyphs here, and FreeType wants the stack. */
-#define LV_DRAW_THREAD_STACK_SIZE (64 * 1024)
+#define LV_DRAW_SW_CIRCLE_CACHE_SIZE 24
+
+#define LV_DRAW_SW_SUPPORT_RGB565 0
+#define LV_DRAW_SW_SUPPORT_RGB565_SWAPPED 0
+#define LV_DRAW_SW_SUPPORT_RGB565A8 0
+#define LV_DRAW_SW_SUPPORT_L8 0
+#define LV_DRAW_SW_SUPPORT_AL88 0
+#define LV_DRAW_SW_SUPPORT_I1 0
+#define LV_DRAW_SW_SUPPORT_ARGB8888_PREMULTIPLIED 0
 
 #define LV_USE_LOG 1
 #define LV_LOG_LEVEL LV_LOG_LEVEL_WARN
