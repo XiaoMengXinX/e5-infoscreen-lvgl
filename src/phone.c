@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <unistd.h>
 
 #include "api.h"
 #include "app.h"
@@ -13,6 +15,8 @@
 #include "ui.h"
 #include "wallpaper.h"
 #include "util.h"
+
+#define CALL_HISTORY "/usr/libexec/e5-call-history"
 
 #define TONES 32
 /* LVGL's long-press time, which the on-screen delete key uses. */
@@ -30,7 +34,10 @@ static lv_group_t *group, *outer_group;
 static bool opened, call_only, showing;
 static cJSON *calls, *audio;
 static char ringing[256];
-static char number[33];
+static char number[34];
+static lv_obj_t *history_list;
+static cJSON *history_records;
+static uintptr_t history_request;
 static int card;
 static bool card_picked;
 static const char *pending;
@@ -332,7 +339,7 @@ static void append(char ch)
 {
     size_t len = strlen(number);
     if (len + 1 < sizeof number) {
-        char next[33];
+        char next[sizeof number];
         snprintf(next, sizeof next, "%s%c", number, ch);
         set_number(next);
     }
@@ -340,7 +347,7 @@ static void append(char ch)
 
 static void backspace(void)
 {
-    char next[33];
+    char next[sizeof number];
     snprintf(next, sizeof next, "%s", number);
     if (*next)
         next[strlen(next) - 1] = 0;
@@ -349,8 +356,17 @@ static void backspace(void)
 
 /* ---------- live call state ---------- */
 
+static void history_deleted(lv_event_t *e)
+{
+    history_list = NULL;
+    cJSON_Delete(history_records);
+    history_records = NULL;
+}
+
 static void close_sheet(void)
 {
+    if (history_list)
+        lv_obj_set_hidden(ui.body, false);
     if (ui.sheet) {
         lv_obj_delete(ui.sheet);
         ui.sheet = NULL;
@@ -603,6 +619,89 @@ static void on_sheet_close(lv_event_t *e)
     render();
 }
 
+static void pick_record(lv_event_t *e)
+{
+    const cJSON *record = lv_event_get_user_data(e);
+    int slot = (int)jnum_or(record, "card", -1);
+    if (slot == 0 || slot == 1) {
+        card = slot;
+        card_picked = true;
+    }
+    set_number(jstr(record, "number"));
+    close_sheet();
+    ui_focus_entry(ui.dial);
+}
+
+static void history_row(const cJSON *record)
+{
+    const char *phone = jstr_or(record, "number", "");
+    bool callable = valid_number(phone);
+    bool missed = jstr_is(record, "result", "missed");
+    const char *kind = missed ? L("未接", "Missed") :
+        jstr_is(record, "direction", "incoming") ? L("呼入", "Incoming") :
+        jstr_is(record, "direction", "outgoing") ? L("呼出", "Outgoing") : L("未知", "Unknown");
+    time_t started = (time_t)jnum_or(record, "started", 0);
+    struct tm local;
+    char date[32] = "";
+    if (started && localtime_r(&started, &local))
+        strftime(date, sizeof date, "%Y-%m-%d %H:%M", &local);
+    int slot = (int)jnum_or(record, "card", -1);
+    int duration = (int)jnum_or(record, "duration", 0);
+    char detail[64] = "";
+    if (jstr_is(record, "result", "answered"))
+        snprintf(detail, sizeof detail, "%d:%02d", duration / 60, duration % 60);
+    else if (jstr_is(record, "result", "interrupted"))
+        snprintf(detail, sizeof detail, "%s", L("记录中断", "Interrupted"));
+    char label[256];
+    snprintf(label, sizeof label, "%s\n%s  %s%s  %s", *phone ? phone : L("未知号码", "Unknown number"),
+             date, slot == 0 ? "SIM1 " : slot == 1 ? "SIM2 " : "", kind, detail);
+    lv_obj_t *row = ui_row(history_list, NULL, label, NULL, callable ? ROW_CHEVRON : ROW_INFO,
+                           pick_record, (void *)record);
+    if (missed)
+        lv_obj_set_style_text_color(lv_obj_get_child(row, 0), theme.poor, 0);
+}
+
+static void history_loaded(int status, cJSON *reply, void *ctx)
+{
+    if (!history_list || (uintptr_t)ctx != history_request)
+        return;
+    lv_obj_clean(history_list);
+    if (status != 200 || !cJSON_IsArray(jget(reply, "records"))) {
+        ui_note(history_list, L("无法读取通话记录", "Cannot load call history"));
+        return;
+    }
+    history_records = cJSON_DetachItemFromObject(reply, "records");
+    if (!history_records->child) {
+        ui_note(history_list, L("暂无通话记录", "No call history"));
+        return;
+    }
+    lv_group_t *previous = lv_group_get_default();
+    lv_group_set_default(group);
+    const cJSON *record;
+    cJSON_ArrayForEach(record, history_records)
+        history_row(record);
+    lv_group_set_default(previous);
+    ui_focus_entry(ui_end_entry(history_list, false));
+}
+
+static void on_history(lv_event_t *e)
+{
+    if (pending || current())
+        return;
+    lv_obj_t *panel = sheet(L("通话记录", "Call history"));
+    lv_obj_set_height(panel, LV_PCT(90));
+    lv_obj_set_hidden(ui.body, true);
+    history_list = ui_page(panel);
+    lv_obj_add_event_cb(history_list, history_deleted, LV_EVENT_DELETE, NULL);
+    lv_obj_set_flex_grow(history_list, 1);
+    lv_obj_set_style_pad_hor(history_list, 0, 0);
+    ui_note(history_list, L("正在读取…", "Loading…"));
+    lv_obj_t *back = ui_button(panel, L("返回拨号", "Back to dialer"), on_sheet_close, NULL);
+    lv_group_add_obj(group, back);
+    ui_focus_key(back);
+    api_get("/plugins/phone/history", history_loaded, (void *)++history_request);
+}
+
 static void on_route_sheet(lv_event_t *e)
 {
     if (guarded() || !current())
@@ -730,9 +829,13 @@ static void build_dialer(void)
     ui.pad = keypad(ui.body, on_key, true);
     lv_obj_t *actions = ui_box(ui.body, LV_FLEX_FLOW_ROW, 0);
     lv_obj_set_flex_align(actions, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_t *spacer = lv_obj_create(actions);
-    lv_obj_remove_style_all(spacer);
-    lv_obj_set_size(spacer, S(44), 1);
+    if (!access(CALL_HISTORY, F_OK)) {
+        circle(actions, 44, "clock", theme.bg, theme.dim, on_history);
+    } else {
+        lv_obj_t *spacer = lv_obj_create(actions);
+        lv_obj_remove_style_all(spacer);
+        lv_obj_set_size(spacer, S(44), 1);
+    }
     ui.dial = circle(actions, 56, "phone", theme.accent, theme.bg, on_dial);
     ui.erase = circle(actions, 44, "backspace", theme.bg, theme.dim, NULL);
     lv_obj_add_event_cb(ui.erase, on_backspace, LV_EVENT_SHORT_CLICKED, NULL);
