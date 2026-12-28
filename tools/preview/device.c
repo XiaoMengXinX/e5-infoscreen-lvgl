@@ -36,18 +36,39 @@ bool camera_driver_supported(void)
     return !strcmp(profile, "lym10k") || !strcmp(profile, "t512n") || !strcmp(profile, "e5");
 }
 
-bool camera_driver_ready(void) { return false; }
+bool camera_driver_ready(void) { return app.remote && camera_driver_supported(); }
 bool camera_driver_present(void) { return false; }
 void camera_driver_commit(char *value, size_t size) { value[0] = 0; }
 bool camera_driver_uninstall(void) { return false; }
 void camera_driver_install(void (*progress)(const char *), void (*done)(bool)) { done(false); }
 void camera_driver_cancel(void) {}
-bool camera_capture_start(bool scan) { return false; }
+static unsigned preview_zoom = 100;
+bool camera_capture_start(bool scan) { return camera_driver_ready(); }
 void camera_capture_stop(void) {}
 bool camera_capture_busy(void) { return false; }
-void camera_capture_photo(void) {}
-void camera_capture_set_zoom(unsigned zoom, unsigned x, unsigned y) {}
-bool camera_capture_update(uint32_t *pixels, struct camera_status *status) { return false; }
+void camera_capture_photo(void) { unavailable(); }
+void camera_capture_set_zoom(unsigned zoom, unsigned x, unsigned y) { preview_zoom = zoom; }
+
+bool camera_capture_update(uint32_t *pixels, struct camera_status *status)
+{
+    if (!pixels) return false;
+    *status = (struct camera_status){.ready = true};
+    /* Moving test pattern for zoom, cropping and the scan overlay. */
+    const int w = CAMERA_PREVIEW_WIDTH, h = CAMERA_PREVIEW_HEIGHT;
+    const uint32_t bars[] = {0xf3f3f3, 0xf8d94c, 0x55dacc, 0x48b871, 0xd066bd, 0xe65446, 0x466dbd};
+    int sweep = lv_tick_get() / 8 % h;
+    for (int y = 0; y < h; y++) {
+        int py = (y - h / 2) * 100 / (int)preview_zoom + h / 2;
+        for (int x = 0; x < w; x++) {
+            int px = (x - w / 2) * 100 / (int)preview_zoom + w / 2;
+            uint32_t color = bars[px * 7 / w];
+            if (py > h * 3 / 4) color = (px * 255 / w) * 0x010101u;
+            if (abs(py - sweep) < 3) color = 0x171717;
+            pixels[y * w + x] = 0xff000000u | color;
+        }
+    }
+    return true;
+}
 
 bool child_start(struct child *child, char *const argv[], void (*line)(const char *), void (*end)(int)) { return false; }
 bool child_running(const struct child *child) { return false; }

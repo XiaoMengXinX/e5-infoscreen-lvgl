@@ -16,7 +16,9 @@
 
 #define LV_USE_OS LV_OS_NONE
 #define LV_DRAW_SW_DRAW_UNIT_CNT 1
+#ifndef __wasm__
 #define LV_USE_DRAW_SW_ASM LV_DRAW_SW_ASM_NEON
+#endif
 #define LV_DRAW_SW_CIRCLE_CACHE_SIZE 24
 
 #define LV_DRAW_SW_SUPPORT_RGB565 0
@@ -27,17 +29,29 @@
 #define LV_DRAW_SW_SUPPORT_I1 0
 #define LV_DRAW_SW_SUPPORT_ARGB8888_PREMULTIPLIED 0
 
+#ifdef __wasm__
+#define LV_ASSERT_HANDLER __builtin_trap();
+#define LV_USE_LOG 0
+#else
 #define LV_USE_LOG 1
 #define LV_LOG_LEVEL LV_LOG_LEVEL_WARN
 #define LV_LOG_PRINTF 1
+#endif
 
 #define LV_CACHE_DEF_SIZE (4 * 1024 * 1024)
 
 #define LV_USE_SNAPSHOT 1
+#ifndef __wasm__
 #define LV_USE_FS_STDIO 1
 #define LV_FS_STDIO_LETTER 'A'
 #define LV_USE_LODEPNG 1
+#endif
+#ifdef E5_REMOTE
+/* Transformed pictures require a fully decoded image on the device. */
+#define LV_USE_LIBJPEG_TURBO 1
+#else
 #define LV_USE_TJPGD 1
+#endif
 
 #define LV_USE_CHART 0
 #define LV_USE_CALENDAR 0

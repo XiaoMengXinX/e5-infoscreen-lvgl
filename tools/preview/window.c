@@ -2,6 +2,7 @@
 #include "app.h"
 #include "drm.h"
 #include "input.h"
+#include "window.h"
 
 static void keyboard(const SDL_KeyboardEvent *event)
 {
@@ -29,10 +30,10 @@ static void keyboard(const SDL_KeyboardEvent *event)
             if (key.ch == '3') key.ch = '#';
         }
     }
-    shell_key(&key);
+    input_local_key(&key);
 }
 
-int run_window(int width, int height, const char *output)
+int run_window(int width, int height, const char *output, int fd)
 {
     SDL_Window *window = NULL;
     SDL_Renderer *renderer = NULL;
@@ -42,7 +43,7 @@ int run_window(int width, int height, const char *output)
                                      SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY, &window, &renderer) ||
         !SDL_SetRenderLogicalPresentation(renderer, width, height, SDL_LOGICAL_PRESENTATION_LETTERBOX))
         goto error;
-    SDL_RaiseWindow(window);
+    if (fd < 0) SDL_RaiseWindow(window);
     texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, width, height);
     if (!texture)
         goto error;
@@ -51,9 +52,11 @@ int run_window(int width, int height, const char *output)
     uint32_t frame = 0;
     bool pressed = false, redraw = true, blank = false;
     while (true) {
-        uint64_t now = SDL_GetTicks();
-        lv_tick_inc((uint32_t)(now - last));
-        last = now;
+        if (fd < 0) {
+            uint64_t now = SDL_GetTicks();
+            lv_tick_inc((uint32_t)(now - last));
+            last = now;
+        }
         uint32_t wait = lv_timer_handler();
         if (frame != drm_display_frames()) {
             frame = drm_display_frames();
@@ -63,8 +66,12 @@ int run_window(int width, int height, const char *output)
                 goto error;
             redraw = true;
         }
-        if (redraw || blank != app.blank) {
-            blank = app.blank;
+        if (pressed && app.panel_blank) {
+            input_pointer(0, 0, false);
+            pressed = false;
+        }
+        if (redraw || blank != app.panel_blank) {
+            blank = app.panel_blank;
             SDL_RenderClear(renderer);
             if (!blank)
                 SDL_RenderTexture(renderer, texture, NULL, NULL);
@@ -72,26 +79,29 @@ int run_window(int width, int height, const char *output)
             redraw = false;
         }
         SDL_Event event;
-        if (!SDL_WaitEventTimeout(&event, (int)LV_MIN(wait, 100)))
+        if (fd >= 0) {
+            /* Wake on socket readiness and pump SDL at least once per display period. */
+            wait = lv_timer_get_time_to_next();
+            if (!remote_wait(fd, width, height, LV_MIN(wait, (uint32_t)drm_display_period()))) break;
+            if (!SDL_PollEvent(&event)) continue;
+        } else if (!SDL_WaitEventTimeout(&event, (int)LV_MIN(wait, 100u))) {
             continue;
+        }
         do {
             switch (event.type) {
             case SDL_EVENT_QUIT:
             case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
-                SDL_DestroyTexture(texture);
-                SDL_DestroyRenderer(renderer);
-                SDL_DestroyWindow(window);
-                SDL_Quit();
-                return 0;
+                goto done;
             case SDL_EVENT_WINDOW_EXPOSED:
             case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
                 redraw = true;
                 break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN:
             case SDL_EVENT_MOUSE_BUTTON_UP:
+                if (blank && event.button.down) break;
                 if (event.button.button == SDL_BUTTON_RIGHT) {
-                    shell_key(&(struct key_event){.kind = KEY_KIND_BACK, .down = event.button.down});
-                } else if (event.button.button == SDL_BUTTON_LEFT) {
+                    input_local_key(&(struct key_event){.kind = KEY_KIND_BACK, .down = event.button.down});
+                } else if (event.button.button == SDL_BUTTON_LEFT && (pressed || event.button.down)) {
                     SDL_ConvertEventToRenderCoordinates(renderer, &event);
                     if (event.button.down && (event.button.x < 0 || event.button.x >= width ||
                                                event.button.y < 0 || event.button.y >= height))
@@ -124,6 +134,12 @@ int run_window(int width, int height, const char *output)
             }
         } while (SDL_PollEvent(&event));
     }
+done:
+    SDL_DestroyTexture(texture);
+    SDL_DestroyRenderer(renderer);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+    return 0;
 error:
     SDL_Log("%s", SDL_GetError());
     SDL_Quit();

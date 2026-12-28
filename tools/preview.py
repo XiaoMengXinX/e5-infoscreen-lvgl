@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -74,12 +75,28 @@ def main():
     parser.add_argument('--sleeping', action='store_true', help='simulate an automatically sleeping hotspot')
     parser.add_argument('--no-build', action='store_true', help='reuse the last preview binary')
     parser.add_argument('--window', action='store_true', help='open an interactive macOS window')
+    parser.add_argument('--remote', action='store_true', help='use the socket in PREVIEW_REMOTE_FD on macOS')
     parser.add_argument('--docker', action='store_true', help='use the Linux screenshot container on macOS')
     parser.add_argument('-o', '--output', type=Path, default=ROOT / 'screen.png')
     args = parser.parse_intermixed_args()
     native = sys.platform == 'darwin' and not args.docker
     if args.window and not native:
         parser.error('--window requires native macOS preview')
+    pass_fds = ()
+    if args.remote:
+        if not native:
+            parser.error('--remote requires native macOS preview')
+        fd = os.environ.get('PREVIEW_REMOTE_FD', '')
+        if not (fd.isascii() and fd.isdecimal()):
+            parser.error('--remote requires a numeric PREVIEW_REMOTE_FD')
+        try:
+            remote_fd = int(fd)
+            mode = os.fstat(remote_fd).st_mode
+        except (ValueError, OverflowError, OSError):
+            parser.error('Invalid PREVIEW_REMOTE_FD')
+        if not stat.S_ISSOCK(mode):
+            parser.error('PREVIEW_REMOTE_FD must refer to a socket')
+        pass_fds = (remote_fd,)
     width, _, height = args.size.partition('x')
     if not (width.isdecimal() and height.isdecimal() and 0 < int(width) <= 65535 and
             0 < int(height) <= 65535 and int(width) * int(height) * 4 < 2**32):
@@ -100,7 +117,8 @@ def main():
         binary = build_native() if native else build.build(preview=True)
     if not binary.exists():
         parser.error('Run without --no-build first')
-    args.output.parent.mkdir(parents=True, exist_ok=True)
+    if not args.remote:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT) as directory:
         work = Path(directory)
         (work / 'responses.json').write_text(json.dumps(replies, ensure_ascii=False), encoding='utf-8')
@@ -112,10 +130,14 @@ def main():
         if native:
             (work / 'fonts').symlink_to(FONTS)
             env = dict(os.environ, PREVIEW_PROFILE=args.profile)
+            if not args.remote:
+                env.pop('PREVIEW_REMOTE_FD', None)
+            if env.get('PREVIEW_TRACE'):
+                env['PREVIEW_TRACE'] = str(Path(env['PREVIEW_TRACE']).resolve())
             if args.window:
                 env['PREVIEW_WINDOW'] = str(args.output.resolve())
-            subprocess.run([binary, *arguments], cwd=work, env=env, check=True)
-            if args.window:
+            subprocess.run([binary, *arguments], cwd=work, env=env, pass_fds=pass_fds, check=True)
+            if args.window or args.remote:
                 return
         else:
             render_docker(work, binary, args, arguments)

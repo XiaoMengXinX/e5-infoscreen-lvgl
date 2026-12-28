@@ -1,4 +1,7 @@
 #include "camera.h"
+#ifdef E5_REMOTE
+#include "capture.h"
+#endif
 #include "camera_capture.h"
 #include "camera_driver.h"
 #include "camera_driver_ui.h"
@@ -39,6 +42,9 @@ static void refresh(lv_timer_t *timer)
         return;
     }
     if (fresh) {
+#ifdef E5_REMOTE
+        capture_camera(camera.pixels);
+#endif
         lv_image_cache_drop(&camera.frame);
         lv_image_set_src(camera.image, &camera.frame);
         lv_obj_invalidate(camera.image);
@@ -139,6 +145,9 @@ void camera_close(void)
     camera.phase = CLOSED;
     camera.on_code = NULL;
     camera_capture_stop();
+#ifdef E5_REMOTE
+    capture_camera(NULL);
+#endif
     lv_obj_set_hidden(camera.panel, true);
 }
 

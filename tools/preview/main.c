@@ -8,9 +8,18 @@
 #include "drm.h"
 #include "font.h"
 #include "input.h"
+#include "controls.h"
 
 #ifdef __APPLE__
-int run_window(int width, int height, const char *output);
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <poll.h>
+#include <signal.h>
+#include <sys/socket.h>
+
+#include "capture.h"
+#include "window.h"
 #else
 int __real_clock_gettime(clockid_t clock, struct timespec *time);
 
@@ -37,22 +46,7 @@ static void advance(int ms)
 
 static void press(const char *name)
 {
-    static const struct {
-        const char *name;
-        enum key_kind kind;
-    } keys[] = {
-        {"ok", KEY_KIND_OK}, {"back", KEY_KIND_BACK}, {"menu", KEY_KIND_MENU},
-        {"left", KEY_KIND_LEFT}, {"right", KEY_KIND_RIGHT}, {"up", KEY_KIND_UP},
-        {"down", KEY_KIND_DOWN}, {"call", KEY_KIND_CALL}, {"hotspot", KEY_KIND_HOTSPOT},
-    };
-    struct key_event key = {.down = true};
-    if (strlen(name) == 1 && strchr("0123456789*#", *name)) {
-        key.kind = KEY_KIND_CHAR;
-        key.ch = *name;
-    }
-    for (size_t index = 0; index < sizeof keys / sizeof *keys; index++)
-        if (!strcmp(keys[index].name, name))
-            key.kind = keys[index].kind;
+    struct key_event key = remote_key(name, true);
     if (!key.kind) {
         fprintf(stderr, "Unknown key: %s\n", name);
         exit(1);
@@ -62,6 +56,40 @@ static void press(const char *name)
     key.down = false;
     shell_key(&key);
 }
+
+#ifdef __APPLE__
+static uint32_t tick_offset;
+
+static uint32_t remote_tick(void)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return tick_offset + (uint32_t)(now.tv_sec * 1000 + now.tv_nsec / 1000000);
+}
+
+bool remote_wait(int fd, int width, int height, uint32_t wait)
+{
+    struct pollfd input = {.fd = fd, .events = POLLIN};
+    if (!capture_flush()) input.events |= POLLOUT;
+    if (capture_failed()) return false;
+    int ready = poll(&input, 1, wait == LV_NO_TIMER_READY ? -1 : (int)wait);
+    if (ready < 0) {
+        if (errno == EINTR) return true;
+        perror("poll");
+        exit(1);
+    }
+    if (input.revents & POLLOUT) capture_flush();
+    if (input.revents & (POLLIN | POLLHUP | POLLERR))
+        return remote_read(fd, width, height);
+    return true;
+}
+
+static void sample_animation(lv_event_t *event)
+{
+    /* A refresh may precede the animation timer in the same LVGL pass. */
+    lv_anim_refr_now();
+}
+#endif
 
 static void gesture(int x, int y, int end_x, int end_y, int steps)
 {
@@ -99,12 +127,37 @@ int main(int argc, char **argv)
     if (argc < 4)
         return 1;
     lv_init();
-    lv_display_t *display = memory_display_create(atoi(argv[1]), atoi(argv[2]));
+    int width = atoi(argv[1]), height = atoi(argv[2]);
+    lv_display_t *display = memory_display_create(width, height);
     if (!display)
         return 1;
     font_init();
     input_init(display);
     api_init();
+#ifdef __APPLE__
+    const char *remote = getenv("PREVIEW_REMOTE_FD");
+    int fd = remote_number(remote, INT_MAX);
+    if (remote && fd < 0) {
+        fprintf(stderr, "Invalid PREVIEW_REMOTE_FD\n");
+        return 1;
+    }
+    if (remote || getenv("PREVIEW_TRACE")) {
+        if (remote) {
+            /* On macOS a large AF_UNIX send can block despite MSG_DONTWAIT. */
+            int flags = fcntl(fd, F_GETFL);
+            if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) {
+                perror("preview socket");
+                return 1;
+            }
+            signal(SIGPIPE, SIG_IGN);
+        }
+        const char *full = getenv("PREVIEW_FULL");
+        if (!full || strcmp(full, "1"))
+            lv_display_set_render_mode(display, LV_DISPLAY_RENDER_MODE_DIRECT);
+        app.remote = true;
+        capture_start(display);
+    }
+#endif
     shell_init();
     advance(64);
     open_page(argv[3]);
@@ -129,8 +182,19 @@ int main(int argc, char **argv)
     }
     lv_refr_now(display);
 #ifdef __APPLE__
+    if (remote) {
+        /* Keep timers started by advance() on the same timeline. */
+        tick_offset = lv_tick_get() - remote_tick();
+        lv_tick_set_cb(remote_tick);
+        lv_timer_set_period(lv_display_get_refr_timer(display), (uint32_t)drm_display_period());
+        lv_display_add_event_cb(display, sample_animation, LV_EVENT_REFR_START, NULL);
+    }
     if (getenv("PREVIEW_WINDOW"))
-        return run_window(atoi(argv[1]), atoi(argv[2]), getenv("PREVIEW_WINDOW"));
+        return run_window(width, height, getenv("PREVIEW_WINDOW"), fd);
+    if (remote) {
+        while (remote_wait(fd, width, height, lv_timer_handler())) {}
+        return 0;
+    }
 #endif
     return !drm_display_save("screen.png");
 }

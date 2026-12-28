@@ -50,6 +50,18 @@ target_compile_options(screen PUBLIC -O3 -Wall -Wextra -Werror -Wno-unused-param
 target_link_libraries(screen PUBLIC lvgl cjson quirc)
 add_executable(e5-preview EXCLUDE_FROM_ALL tools/preview/main.c tools/preview/api.c)
 target_link_libraries(e5-preview PRIVATE screen)
+target_sources(e5-preview PRIVATE remote/controls.c)
+target_include_directories(e5-preview PRIVATE remote)
+if(APPLE)
+    target_sources(screen PRIVATE remote/capture.c)
+    target_compile_definitions(lvgl PUBLIC E5_REMOTE)
+    target_include_directories(lvgl PRIVATE ${JPEG_INCLUDE_DIRS})
+    target_include_directories(screen PRIVATE remote)
+    # Text emits individual primitives inside the SW renderer, below the task queue.
+    set_property(SOURCE ${LVGL_DIR}/src/draw/sw/lv_draw_sw_letter.c APPEND PROPERTY
+        COMPILE_DEFINITIONS lv_draw_sw_blend=capture_glyph lv_draw_sw_fill=capture_text_fill
+        lv_draw_sw_border=capture_text_border lv_draw_sw_image=capture_text_image)
+endif()
 if(APPLE)
     target_link_libraries(screen PUBLIC Freetype::Freetype JPEG::JPEG)
     if(PNG_FOUND)

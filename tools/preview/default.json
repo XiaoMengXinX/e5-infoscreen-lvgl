@@ -11,6 +11,9 @@
   "/sms": {"messages": [
     {"id": 1, "number": "10086", "time": "2026-12-15T10:00:00+08:00", "sim": "SIM1", "text": "本月套餐流量已使用80%，请留意剩余流量。", "unread": true}
   ]},
+  "/advanced": {
+    "device": {"model": "E5 Preview", "os": "OpenWrt", "thermal": {"temp": 36}, "battery_mv": 4020}
+  },
   "/traffic": {
     "available": true, "interface_available": true,
     "session": {"rx": 10485760, "tx": 524288},
