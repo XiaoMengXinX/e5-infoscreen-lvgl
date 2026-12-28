@@ -112,28 +112,37 @@ def generate_headers(gen):
     return stamp, commit
 
 
-def build(preview=False):
+def build(preview=False, remote=False):
     archives = {name: fetch(name) for name in SOURCES}
-    stamp, commit = generate_headers(OUT / 'gen')
+    out = OUT / 'remote/linux' if remote else OUT
+    stamp, commit = generate_headers(out / 'gen')
+    if remote:
+        from remote.bundle import generate
+        lvgl = out / 'deps' / SOURCES['lvgl'][3]
+        if not lvgl.is_dir():
+            lvgl.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run(['tar', '-xzf', archives['lvgl'], '-C', lvgl.parent], check=True)
+        generate(out, lvgl, OUT / 'cache')
     target = 'e5-preview' if preview else 'e5-infoscreen-ui'
     script = ' && '.join([
         'mkdir -p /out/deps /out/build',
         *[f'([ -d /out/deps/{SOURCES[n][3]} ] || tar -xzf /cache/{archives[n].name} -C /out/deps)' for n in SOURCES],
         'cmake -S /src -B /out/build -G Ninja -DCMAKE_BUILD_TYPE=Release'
+        f' -DE5_REMOTE={"ON" if remote else "OFF"}'
         f' -DLVGL_DIR=/out/deps/{SOURCES["lvgl"][3]} -DCJSON_DIR=/out/deps/{SOURCES["cjson"][3]} -DGEN_DIR=/out/gen',
         f'ninja -C /out/build {target}',
         f'cp /out/build/{target} /out/{target}',
     ])
     subprocess.run(['docker', 'run', '--rm', '--platform', 'linux/arm64',
-                    '-v', f'{HERE}:/src:ro', '-v', f'{OUT / "cache"}:/cache:ro', '-v', f'{OUT}:/out',
+                    '-v', f'{HERE}:/src:ro', '-v', f'{OUT / "cache"}:/cache:ro', '-v', f'{out}:/out',
                     image(), 'sh', '-c', script], check=True)
-    binary = OUT / target
+    binary = out / target
     if preview:
         return binary
     data = binary.read_bytes()
     if data[:6] != b'\x7fELF\x02\x01' or int.from_bytes(data[18:20], 'little') != 183:
         raise ValueError('Expected an arm64 ELF')
-    (OUT / 'version.json').write_text(json.dumps({
+    (out / 'version.json').write_text(json.dumps({
         'build': stamp,
         'commit': commit,
         'sha256': hashlib.sha256(data).hexdigest(),
@@ -142,4 +151,7 @@ def build(preview=False):
 
 
 if __name__ == '__main__':
-    print(build())
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--remote', action='store_true', help='Build the LuCI bundle in out/remote/linux')
+    print(build(remote=parser.parse_args().remote))

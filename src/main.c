@@ -6,6 +6,9 @@
 #include "api.h"
 #include "app.h"
 #include "drm.h"
+#ifdef E5_REMOTE
+#include "device.h"
+#endif
 #include "font.h"
 #include "input.h"
 #include "stk.h"
@@ -42,7 +45,10 @@ int main(int argc, char **argv)
     shell_init();
     update_init();
 
-    struct pollfd fds[INPUT_MAX_DEVICES + 2];
+#ifdef E5_REMOTE
+    remote_init();
+#endif
+    struct pollfd fds[INPUT_MAX_DEVICES + 3];
     for (;;) {
         uint32_t wait = drm_display_can_draw() ? lv_timer_handler() : LV_NO_TIMER_READY;
         int timeout = wait == LV_NO_TIMER_READY ? -1 : (int)wait;
@@ -52,7 +58,11 @@ int main(int argc, char **argv)
         int n = input_poll_fds(fds);
         fds[n] = (struct pollfd){.fd = api_fd(), .events = POLLIN};
         fds[n + 1] = (struct pollfd){.fd = drm_display_fd(), .events = POLLIN};
-        int ready = poll(fds, (nfds_t)n + 2, timeout);
+        int count = n + 2;
+#ifdef E5_REMOTE
+        fds[count++] = remote_poll();
+#endif
+        int ready = poll(fds, count, timeout);
         if (dump_requested) {
             dump_requested = 0;
             drm_display_save("/tmp/screen.png");
@@ -63,6 +73,10 @@ int main(int argc, char **argv)
                 api_dispatch();
             if (fds[n + 1].revents & POLLIN)
                 drm_display_dispatch();
+#ifdef E5_REMOTE
+            if (fds[n + 2].revents)
+                remote_dispatch(fds[n + 2].revents);
+#endif
         }
     }
 }

@@ -8,6 +8,8 @@ set(LVGL_DIR "" CACHE PATH "Extracted LVGL source tree")
 set(CJSON_DIR "" CACHE PATH "Extracted cJSON source tree")
 set(GEN_DIR "" CACHE PATH "Directory of generated headers")
 
+option(E5_REMOTE "Include the LuCI remote control panel" OFF)
+
 if(APPLE)
     find_package(Freetype REQUIRED)
     find_package(JPEG REQUIRED)
@@ -52,7 +54,7 @@ add_executable(e5-preview EXCLUDE_FROM_ALL tools/preview/main.c tools/preview/ap
 target_link_libraries(e5-preview PRIVATE screen)
 target_sources(e5-preview PRIVATE remote/controls.c)
 target_include_directories(e5-preview PRIVATE remote)
-if(APPLE)
+if(APPLE OR E5_REMOTE)
     target_sources(screen PRIVATE remote/capture.c)
     target_compile_definitions(lvgl PUBLIC E5_REMOTE)
     target_include_directories(lvgl PRIVATE ${JPEG_INCLUDE_DIRS})
@@ -82,4 +84,9 @@ target_link_libraries(screen PUBLIC ${FREETYPE_STATIC_LIBRARIES} ${JPEG_STATIC_L
 
 add_executable(e5-infoscreen-ui src/main.c src/api.c)
 target_link_libraries(e5-infoscreen-ui PRIVATE screen)
+if(E5_REMOTE)
+    target_sources(e5-infoscreen-ui PRIVATE remote/device.c remote/controls.c remote/install.c)
+    target_include_directories(e5-infoscreen-ui PRIVATE remote)
+    target_link_libraries(e5-infoscreen-ui PRIVATE z)
+endif()
 target_link_options(e5-preview PRIVATE -Wl,--wrap=clock_gettime)

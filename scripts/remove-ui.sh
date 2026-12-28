@@ -9,6 +9,9 @@ fi
 rm -rf "$dir/lvgl"
 rm -f $dir/ui $dir/switch-ui $dir/session.webkit /tmp/e5-stk.log /tmp/e5-stk.log.old
 rm -f /etc/e5-infoscreen/ui.backup
+rm -f /usr/libexec/e5-remote.pyz /usr/share/luci/menu.d/e5-remote.json \
+    /usr/share/ucode/luci/controller/e5remote.uc /www/luci-static/resources/view/e5-remote.js
+rm -rf /www/luci-static/resources/e5-remote
 uci -q delete e5-infoscreen.main.lock_keys
 uci -q delete e5-infoscreen.main.ui_update_auto
 uci -q delete e5-infoscreen.main.clash_host
