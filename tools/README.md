@@ -50,6 +50,51 @@ python3 tools/preview.py --no-build apps --profile e5 --size 240x320 -o out/apps
 
 预览使用项目的 LVGL 页面和输入处理。后端响应来自本地文件，UCI 和硬件服务不可用，适合检查布局、焦点和页面跳转。亮灭屏、相机取景和实际通信需要在设备上验证。
 
+## 浏览器远程预览
+
+macOS模拟器负责运行页面和处理输入。浏览器通过WebSocket接收绘制指令，用同版本的LVGL在WASM中绘制。每个连接启动一个模拟器，断开后退出。重新连接会从选定的页面开始。
+
+先按上文准备字体和原生构建依赖。下载并解压[WASI SDK 35](https://github.com/WebAssembly/wasi-sdk/releases/tag/wasi-sdk-35)，将`WASI_SDK_PATH`指向解压目录。在仓库根目录执行以下命令。首次运行`uv`会安装预览服务所需的Python依赖。
+
+```sh
+python3 tools/preview.py overview
+cmake -S remote -B out/remote/build \
+  -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK_PATH/share/cmake/wasi-sdk-p1.cmake" \
+  -DLVGL_DIR="$PWD/out/deps/lvgl-9.6.0"
+cmake --build out/remote/build --parallel
+tools/remote/prepare-luci.sh
+uv run tools/remote/server.py
+```
+
+只使用独立模拟器时可以跳过`prepare-luci.sh`。脚本校验OpenWrt 25.12.5、Aurora主题和中文语言包，在断网的arm64 Docker容器中用LuCI生成页面和菜单。输出缓存在`out/remote/luci/site`，容器生成完成后退出。修改菜单后重新运行脚本。LuCI初始化时的ubus查询由本地服务模拟。
+
+- [LuCI面板](http://127.0.0.1:8765/cgi-bin/luci/admin/modem/remote)位于「蜂窝 → 远程控制」。菜单、View和共用控件在`luci-app-e5-remote/`。本地服务提供WASM和模拟器WebSocket。
+- [模拟器设置](http://127.0.0.1:8765/)可选起始页、尺寸及同步SDL窗口。点「重新连接」留在模拟器，点「LuCI 预览」带着当前选项进入LuCI。启用SDL后，浏览器与窗口可以操作同一个界面。
+
+点按或滑动屏幕即可操作。键盘的Home、Esc、Enter和空格分别对应首页、返回、确认和电源。方向键控制导航，C拨号，H打开热点，+和-调节音量。按电源键关闭模拟背光后，浏览器仍可上滑解锁。相机用动态测试图模拟取景，只有取景区域使用JPEG。模拟器只使用本地数据，无法实际拨号、拍照或更改设备设置。
+
+默认只监听本机。从局域网访问时，启动服务时加上`--bind <本机IPv4地址>/<前缀长度>`，将链接中的`127.0.0.1`换成该地址。指定子网内的用户无需登录即可启动模拟器，请在可信网络中使用。
+
+### ARM64远程控制构建
+
+设置好上面的`WASI_SDK_PATH`后运行`python3 build.py --remote`。构建脚本校验并打包websockets的Python模块，输出到`out/remote/linux/`。主程序内嵌面板、WASM和WebSocket服务，启动时按文件内容更新资源。`root/`下可查看展开的文件。GitHub Release使用这套构建，本地`python3 build.py`可单独构建基础版。运行`uv run tools/remote/server.py --bundle`可在本地模拟器中使用这份构建的前端资源。
+
+设备侧需要OpenWrt的LuCI、uhttpd、Python 3和python3-openssl。root登录LuCI后，面板通过带CSRF校验的POST获取一次性凭据。浏览器直连同一主机的临时端口，HTTPS使用uhttpd证书。防火墙或反向代理需要允许客户端访问该端口。单次只允许一个控制端，断开时释放按键和绘图缓存。模拟器使用本地数据和独立连接，不验证设备登录。
+
+### 逐帧对照
+
+以下命令记录模拟器的绘制指令和原生参考画面，再用Node运行网页使用的WASM，逐帧比较RGB。参考画面仅写入本地目录，长操作序列会占用较多磁盘空间。JPEG取景有损，需单独检查。
+
+```sh
+mkdir -p out/remote/trace
+PREVIEW_TRACE=out/remote/trace python3 tools/preview.py --no-build overview swipe:260,240,50,240
+node tools/remote/compare.mjs out/remote/trace
+```
+
+要检查字体回退和缺字占位框，将上例中的`overview swipe:260,240,50,240`换成`sms --data tests/fixtures/remote-sms.json`。
+
+远程预览和逐帧对照默认使用实机的DIRECT模式。设置`PREVIEW_FULL=1`可对照FULL模式。修改绘制协议后需重新构建原生模拟器和WASM。
+
 ## 设备调试
 
 在电脑上通过 SSH 操作设备：截图、录屏、模拟触摸和按键、部署。需要 Python 3 和能免密登录设备的 `ssh`。

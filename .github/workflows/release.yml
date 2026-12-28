@@ -34,9 +34,20 @@ jobs:
           path: e5-infoscreen-lvgl/out/cache
           key: sources-${{ hashFiles('e5-infoscreen-lvgl/build.py') }}
 
+      - name: Install WASI SDK
+        run: |
+          sdk=wasi-sdk-35.0-arm64-linux
+          curl -fsSL --retry 3 "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-35/$sdk.tar.gz" -o "$sdk.tar.gz"
+          echo "9f80f1cf1a9fcbcd205a9ac1f0a73b3e979b1f21a91838969429a4fd6401c76d  $sdk.tar.gz" | sha256sum -c -
+          mkdir "$sdk"
+          tar -xzf "$sdk.tar.gz" -C "$sdk" --strip-components=1
+          echo "WASI_SDK_PATH=$PWD/$sdk" >> "$GITHUB_ENV"
+
       - name: Build
         working-directory: e5-infoscreen-lvgl
-        run: python3 build.py
+        run: |
+          python3 build.py --remote
+          cp out/remote/linux/{e5-infoscreen-ui,version.json} out/
 
       - name: Package
         working-directory: e5-infoscreen-lvgl
