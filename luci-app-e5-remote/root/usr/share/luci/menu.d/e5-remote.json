@@ -1,0 +1,18 @@
+{
+  "admin/modem/remote": {
+    "title": "远程控制",
+    "order": 9,
+    "action": {
+      "type": "view",
+      "path": "e5-remote"
+    }
+  },
+  "admin/modem/remote/connect": {
+    "action": {
+      "type": "function",
+      "module": "luci.controller.e5remote",
+      "function": "connect",
+      "post": true
+    }
+  }
+}

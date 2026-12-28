@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>E5 模拟器</title>
+<style>
+    * { box-sizing: border-box; }
+    body {
+        margin: 0;
+        color-scheme: light dark;
+        background: light-dark(#f9f9fb, #111113);
+        color: var(--text);
+        font: 14px/1.5 system-ui, sans-serif;
+        --text: light-dark(#1c2024, #edeef0);
+        --text-muted: light-dark(#60646c, #b0b4ba);
+        --surface: light-dark(white, #1c1d1f);
+        --hairline: light-dark(#cdced6, #43484e);
+        --hover-faint: light-dark(#f0f0f3, #2e3135);
+    }
+    main { width: min(660px, 100% - 24px); margin: 4vh auto; }
+    details { margin-bottom: 24px; }
+    summary { cursor: pointer; font-weight: 600; }
+    form { display: flex; align-items: end; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+    form label { flex: 1; white-space: nowrap; color: var(--text-muted); }
+    form button, select {
+        font: inherit; color: inherit; border-radius: 8px; background: var(--surface);
+        border: .5px solid var(--hairline); height: 40px; padding: 0 10px;
+    }
+    form button { cursor: pointer; }
+    select { display: block; width: 100%; color: var(--text); margin-top: 4px; }
+    .pair { display: flex; gap: 6px; align-items: center; min-height: 40px; }
+    .pair input { width: 16px; height: 16px; margin: 0; }
+    @media (max-width: 600px) {
+        main { margin-top: 12px; }
+        details { margin-bottom: 12px; }
+        form label:not(.pair) { flex-basis: 45%; }
+        select { font-size: 16px; }
+    }
+</style>
+<main>
+    <details>
+        <summary>E5 模拟器设置</summary>
+        <form>
+            <label>起始页
+                <select name="page">
+                    <option value="overview">概览</option>
+                    <option value="signal">信号</option>
+                    <option value="traffic">流量</option>
+                    <option value="sms">短信</option>
+                    <option value="hotspot">热点</option>
+                    <option value="device">设备</option>
+                    <option value="details">详情</option>
+                    <option value="settings">设置</option>
+                    <option value="apps">应用</option>
+                    <option value="lock">锁屏</option>
+                    <option value="phone">电话</option>
+                </select>
+            </label>
+            <label>尺寸
+                <select name="size">
+                    <option value="320x480">320×480</option>
+                    <option value="240x320">240×320</option>
+                </select>
+            </label>
+            <label class="pair"><input name="window" type="checkbox" value="1">同步SDL窗口</label>
+            <button>重新连接</button>
+            <button formaction="/cgi-bin/luci/admin/modem/remote">LuCI 预览</button>
+        </form>
+    </details>
+    <e5-remote></e5-remote>
+</main>
+<script type="module">
+    import '/luci-static/resources/e5-remote/panel.mjs';
+
+    const { page, size, window: paired } = document.forms[0].elements;
+    const params = new URLSearchParams(location.search);
+    for (const select of [page, size]) {
+        const value = params.get(select.name);
+        if ([...select.options].some(option => option.value === value)) select.value = value;
+    }
+    paired.checked = params.get('window') === '1';
+</script>
+</html>

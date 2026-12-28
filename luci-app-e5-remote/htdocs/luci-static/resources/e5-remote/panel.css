@@ -1,0 +1,215 @@
+e5-remote {
+    display: block;
+    container-type: inline-size;
+    --e5-line: var(--hairline, #cdced6);
+    --e5-active: var(--brand, #0d74ce);
+    --e5-bg: var(--surface, Canvas);
+    color: var(--text, CanvasText);
+    font-size: 14px;
+}
+e5-remote *, e5-remote *::before { box-sizing: border-box; }
+e5-remote [hidden] { display: none !important; }
+e5-remote .e5-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    border-bottom: .5px solid var(--e5-line);
+    padding: 0 0 16px;
+}
+e5-remote .e5-head h2 {
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 1.4;
+    padding: 0;
+    margin: 0;
+    border: 0;
+}
+e5-remote .e5-state {
+    display: inline-flex;
+    align-items: center;
+    margin-right: auto;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 20px;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 18px;
+    color: var(--text-muted, #60646c);
+    background: var(--surface-sunken, #f0f0f3);
+}
+e5-remote .e5-state::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: currentColor;
+}
+e5-remote [data-state="connected"] {
+    color: var(--success, #176b4c);
+    background: var(--success-surface, #ddf3e4);
+}
+e5-remote [data-state="error"] {
+    color: var(--danger, #b42333);
+    background: var(--danger-surface, #ffebec);
+}
+e5-remote .e5-display {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 34px;
+    padding: 6px 12px;
+    border-radius: var(--radius-base, 8px);
+    color: var(--info, #0d549b);
+    background: var(--info-surface, #e6f4fe);
+}
+e5-remote .e5-display.off {
+    color: var(--warning, #844d05);
+    background: var(--warning-surface, #ffefd6);
+}
+e5-remote .e5-display svg {
+    margin-right: 8px;
+    flex-shrink: 0;
+}
+e5-remote .e5-body {
+    display: grid;
+    grid-template-columns: minmax(0, 332px) minmax(220px, 248px);
+    justify-content: center;
+    align-items: start;
+    gap: clamp(20px, 5cqi, 40px);
+    padding: 24px 0;
+}
+e5-remote .e5-screen {
+    position: relative;
+    background: #171c25;
+    border-radius: 14px;
+    padding: 6px;
+}
+e5-remote canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    touch-action: none;
+    border-radius: 8px;
+    background: #101113;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+e5-remote canvas:focus { outline: none; }
+e5-remote button.btn {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    min-width: 0;
+    gap: 6px;
+    height: 44px;
+    margin: 0;
+    padding: 0 6px;
+    font: inherit;
+    font-weight: 500;
+    white-space: nowrap;
+    color: inherit;
+    border-radius: var(--radius-base, 8px);
+    border: .5px solid var(--e5-line);
+    background: var(--control-bg, var(--e5-bg));
+    cursor: pointer;
+    user-select: none;
+    -webkit-touch-callout: none;
+    touch-action: manipulation;
+}
+e5-remote .e5-head button { height: 34px; padding: 0 12px; font-size: 13px; }
+e5-remote button[data-key] { touch-action: none; }
+e5-remote button[data-key="ok"] { background: var(--e5-active); border-color: transparent; color: var(--on-brand, white); }
+@media (hover: hover) {
+    e5-remote button.btn:hover:not(:disabled) { background: var(--hover-faint, #f0f0f3); }
+    e5-remote button[data-key="ok"]:hover:not(:disabled) { background: var(--brand-hover, #0d74ce); }
+}
+e5-remote button.btn:is(.pressed,:active):not(:disabled) {
+    background: var(--brand-subtle, #d6eaff);
+    border-color: var(--e5-active);
+    color: var(--e5-active);
+}
+e5-remote button.btn:disabled { opacity: .5; cursor: default; }
+e5-remote button.btn:focus-visible, e5-remote canvas:focus-visible {
+    outline: 2px solid var(--e5-active);
+    outline-offset: 2px;
+}
+e5-remote svg {
+    width: 18px;
+    height: 18px;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.8;
+    fill: none;
+}
+e5-remote [data-key="left"] svg { transform: rotate(-90deg); }
+e5-remote [data-key="right"] svg { transform: rotate(90deg); }
+e5-remote [data-key="down"] svg,
+e5-remote [aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
+e5-remote .e5-keys { display: grid; gap: 12px; }
+e5-remote .e5-pad, e5-remote .e5-digits {
+    display: grid;
+    gap: 8px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+e5-remote .e5-digits { font-size: 17px; }
+e5-remote .e5-pad button:nth-child(n+10) { margin-top: 6px; }
+e5-remote button.e5-more { display: none; }
+e5-remote .e5-notice {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 16px;
+    color: white;
+}
+e5-remote .e5-notice button { color: var(--text, CanvasText); padding-inline: 16px; }
+
+@container (max-width: 575px) {
+    e5-remote .e5-head { flex-wrap: wrap; gap: 8px; padding-bottom: 0; border: 0; }
+    e5-remote .e5-head h2 { font-size: 17px; }
+    e5-remote .e5-head button { padding: 0 8px; }
+    e5-remote .e5-display { order: 1; width: 100%; }
+    e5-remote .e5-body { grid-template-columns: minmax(0, 332px); gap: 14px; padding: 14px 0; }
+    e5-remote .e5-screen {
+        width: min(100%, max(240px, calc((100svh - 370px) * var(--e5-aspect, 2 / 3))));
+        justify-self: center;
+    }
+    e5-remote .e5-keys { grid-template-columns: 1fr 1fr; gap: 8px; }
+    e5-remote .e5-pad, e5-remote .e5-digits { grid-column: 1 / -1; }
+    e5-remote button.e5-more { display: inline-flex; }
+    e5-remote .e5-pad button:nth-child(n+10) { margin-top: 0; }
+    e5-remote .e5-pad:not(.open) button:nth-child(n+10) { display: none; }
+}
+
+e5-remote.e5-full {
+    position: fixed;
+    z-index: 10000;
+    inset: 0;
+    width: 100%;
+    height: 100dvh;
+    padding: max(10px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom));
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    background: var(--e5-bg);
+    overscroll-behavior: contain;
+}
+e5-remote.e5-full .e5-body {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    place-items: center;
+    container-type: size;
+    padding: 12px 0 0;
+}
+e5-remote.e5-full .e5-keys { display: none; }
+e5-remote.e5-full .e5-screen {
+    width: min(100cqw, calc(100cqh * var(--e5-aspect, 2 / 3)));
+    padding: 0;
+    background: transparent;
+}
+html:has(e5-remote.e5-full) { overflow: hidden; }
