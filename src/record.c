@@ -348,9 +348,9 @@ void record_prompt(void)
 {
     if (dialog_is_open() || recording)
         return;
-    if (app.blank)
+    if (app.panel_blank)
         screen_set_blank(false);
-    if (app.blank)
+    if (app.panel_blank)
         return;
     dialog_open(L("屏幕录制", "Screen recording"),
                 L("最长录制 1 分钟，同时按音量加和音量减结束\n保存到 " RECORD_PATH,

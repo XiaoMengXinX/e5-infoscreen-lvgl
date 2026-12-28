@@ -440,8 +440,9 @@ void phone_calls(cJSON *event)
     }
     snprintf(ringing, sizeof ringing, "%s", now);
     apply_live(event);
-    if (any_incoming && (fresh || (!showing && !app.blank)) && !(app.blank && jfalse(event, "wake"))) {
-        if (app.blank)
+    bool wake = !jfalse(event, "wake");
+    if (any_incoming && (fresh || (!showing && !app.blank)) && (!app.blank || wake)) {
+        if (app.panel_blank && wake)
             screen_set_blank(false);
         power_menu_close();
         if (!showing) {
@@ -1116,7 +1117,7 @@ bool phone_key(const struct key_event *key)
     const cJSON *c = current();
     if (key->kind == KEY_KIND_POWER) {
         if (key->down) {
-            power_captured = opened && c && !app.blank && !power_menu_is_open();
+            power_captured = opened && c && !app.panel_blank && !power_menu_is_open();
             if (power_captured)
                 call_action("hangup", c);
             return power_captured;

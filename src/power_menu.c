@@ -146,9 +146,9 @@ void power_menu_open(void)
 {
     if (open)
         return;
-    if (app.blank)
+    if (app.panel_blank)
         screen_set_blank(false);
-    if (app.blank)
+    if (app.panel_blank)
         return;
     selected = -1;
     busy = false;

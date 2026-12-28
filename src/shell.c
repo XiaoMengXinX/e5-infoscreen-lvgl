@@ -334,11 +334,11 @@ void shell_record_indicator(int seconds)
 
 static void volume_step(int step, bool repeat)
 {
-    switch (volkeys_action(step, repeat, app.blank, phone_call_active(), app.brightness)) {
+    switch (volkeys_action(step, repeat, app.panel_blank, phone_call_active(), app.brightness)) {
     case VOLKEYS_NONE:
         return;
     case VOLKEYS_TOGGLE:
-        screen_set_blank(!app.blank);
+        screen_set_blank(!app.panel_blank);
         return;
     case VOLKEYS_WAKE:
         screen_set_blank(false);
@@ -429,7 +429,7 @@ void idle_reset(void)
 {
     lv_timer_pause(idle_timer);
     int idle = (int)jnum_or(screen_config(), "idle", 60);
-    if (app.blank || idle <= 0 || power_menu_is_open() || phone_keep_awake())
+    if (app.panel_blank || idle <= 0 || power_menu_is_open() || phone_keep_awake())
         return;
     lv_timer_set_period(idle_timer, (uint32_t)idle * 1000);
     lv_timer_reset(idle_timer);
@@ -439,7 +439,7 @@ void idle_reset(void)
 static void clock_tick(lv_timer_t *t);
 static void render_status(void);
 
-/* A dark panel draws nothing and wakes to a whole new frame. */
+/* Remote control keeps drawing even with the panel off. */
 static void sync_drawing(void)
 {
     static bool drawing = true;
@@ -451,22 +451,40 @@ static void sync_drawing(void)
         lv_obj_invalidate(lv_screen_active());
 }
 
+static void panel_changed(bool blank)
+{
+    app.panel_blank = blank;
+    app.blank = blank && !app.remote;
+    sync_drawing();
+    if (blank || !app.remote)
+        lock_power(app.blank);
+    else
+        lv_obj_invalidate(lv_screen_active());
+    clock_tick(NULL);
+    idle_reset();
+}
+
+void screen_set_remote(bool active)
+{
+    app.remote = active;
+    if (app.panel_blank)
+        panel_changed(true);
+    if (active)
+        lv_obj_invalidate(lv_screen_active());
+}
+
 void screen_set_blank(bool blank)
 {
-    if (blank == app.blank || (!blank && volkeys_cut_active()))
+    if (blank == app.panel_blank || (!blank && volkeys_cut_active()))
         return;
-    app.blank = blank;
     blank_changed_at = lv_tick_get();
-    sync_drawing();
-    lock_power(blank);
+    panel_changed(blank);
     backlight_send(blank ? 0 : app.brightness);
-    clock_tick(NULL);
     if (!blank) {
         render_status();
         shell_poll_now();
         phone_screen_wake();
     }
-    idle_reset();
 }
 
 bool shell_touch_allowed(void)
@@ -1246,7 +1264,7 @@ static void notifications(const cJSON *list)
     notes.dismissed_count = kept;
     memcpy(notes.seen, seen, sizeof seen);
     notes.seen_count = seen_count;
-    if (fresh_wake && app.blank)
+    if (fresh_wake && app.panel_blank)
         screen_set_blank(false);
     notice_render();
 }
@@ -1261,20 +1279,15 @@ static void reconcile_power(const cJSON *st)
             backlight_send(0);
         return;
     }
-    if (cJSON_IsBool(awake) && cJSON_IsTrue(awake) == app.blank && lv_tick_elaps(blank_changed_at) > 1000) {
-        app.blank = !cJSON_IsTrue(awake);
-        sync_drawing();
-        lock_power(app.blank);
-        clock_tick(NULL);
-        idle_reset();
-    }
+    if (cJSON_IsBool(awake) && cJSON_IsTrue(awake) == app.panel_blank && lv_tick_elaps(blank_changed_at) > 1000)
+        panel_changed(!cJSON_IsTrue(awake));
     const cJSON *online = jget(st, "battery.online");
     if (cJSON_IsBool(online)) {
         bool changed = supply_known && supply_online != cJSON_IsTrue(online);
         supply_known = true;
         supply_online = cJSON_IsTrue(online);
         if (changed) {
-            if (app.blank)
+            if (app.panel_blank)
                 screen_set_blank(false);
             else
                 idle_reset();
@@ -1328,7 +1341,7 @@ static void status_done(int status, cJSON *st, void *ctx)
         app.brightness = (int)jnum_or(screen, "brightness", 120);
         if (app.brightness <= 0)
             app.brightness = 120;
-        backlight_send(app.blank ? 0 : app.brightness);
+        backlight_send(app.panel_blank ? 0 : app.brightness);
         clock_tick(NULL);
     }
     if (apply_screen())
@@ -1566,7 +1579,7 @@ void shell_key(const struct key_event *key)
             if (power_menu_is_open())
                 power_menu_close();
             else
-                screen_set_blank(!app.blank);
+                screen_set_blank(!app.panel_blank);
         }
         return;
     }
@@ -1713,6 +1726,7 @@ static struct {
     /* Where the page sat when the drag took it, and where it is now. */
     int32_t base, at;
     bool capture_failed;
+    bool predict;
     struct {
         double time;
         int32_t x;
@@ -1756,10 +1770,10 @@ static int32_t swipe_finger(double now)
     return swipe.samples[last].x + (int32_t)lroundf(swipe_speed(now) * (float)ahead);
 }
 
-static void swipe_place(double now)
+static void swipe_place(int32_t x)
 {
     int32_t w = lv_obj_get_width(ui.content);
-    swipe.at = LV_CLAMP(-w, swipe.base + swipe_finger(now) - swipe.start.x, w);
+    swipe.at = LV_CLAMP(-w, swipe.base + x - swipe.start.x, w);
     int peer = swipe.at < 0 ? page_beside(1) : swipe.at > 0 ? page_beside(-1) : -1;
     if (peer != swipe.peer) {
         swipe.peer = peer;
@@ -1781,11 +1795,11 @@ static void motion_frame(lv_event_t *e)
         else
             lv_obj_invalidate(ui.nav);
     }
-    if (!swipe_dragging())
+    if (!swipe_dragging() || !swipe.predict)
         return;
     double now = now_ms();
     if (lv_event_get_code(e) == LV_EVENT_REFR_START)
-        swipe_place(now);
+        swipe_place(swipe_finger(now));
     else if (swipe_finger(now + drm_display_period()) != swipe_finger(now))
         lv_obj_invalidate(ui.content);
 }
@@ -1817,7 +1831,7 @@ static void swipe_release(double time)
     }
 }
 
-void shell_swipe(bool pressed, lv_point_t p, double time)
+void shell_swipe(bool pressed, lv_point_t p, double time, bool predict)
 {
     if (swipe.active && swipe.axis == 'x' && swipe.page != app.page) {
         /* The page changed under the drag. */
@@ -1849,6 +1863,7 @@ void shell_swipe(bool pressed, lv_point_t p, double time)
         swipe.forward = free && page_ops[app.page]->drag;
         swipe.start = p;
         swipe.page = app.page;
+        swipe.predict = predict;
         swipe.count = 0;
         swipe_sample(time, p.x);
         if (swipe.forward)
@@ -1886,7 +1901,8 @@ void shell_swipe(bool pressed, lv_point_t p, double time)
     }
     if (swipe.axis == 'x') {
         swipe_sample(time, p.x);
-        swipe_place(now_ms());
+        /* Browser pointer samples already follow the display cadence. */
+        swipe_place(swipe.predict ? swipe_finger(now_ms()) : p.x);
     }
 }
 

@@ -39,7 +39,7 @@ static struct {
     int primary;
     bool active[SLOTS];
     int x[SLOTS], y[SLOTS];
-    bool legacy_down;
+    bool legacy_down, remote_down;
     lv_point_t point;
     /* Monotonic ms. */
     double time;
@@ -332,6 +332,7 @@ bool input_has_star(void)
 
 int input_touch_count(void)
 {
+    if (touch.remote_down) return 1;
     int n = 0;
     for (int i = 0; i < SLOTS; i++)
         n += touch.active[i];
@@ -348,10 +349,11 @@ static int32_t scale(int value, const struct input_absinfo *abs, int32_t size)
     return v < 0 ? 0 : v >= size ? size - 1 : v;
 }
 
-static void pointer_report(int x, int y, bool pressed);
+static void pointer_report(int x, int y, bool pressed, bool predict);
 
 static void touch_sync(const struct device *d)
 {
+    if (touch.remote_down || (app.remote && app.panel_blank)) return;
     if (touch.primary < 0 || !touch.active[touch.primary]) {
         touch.primary = -1;
         for (int i = 0; i < SLOTS; i++)
@@ -362,11 +364,11 @@ static void touch_sync(const struct device *d)
     }
     bool pressed = touch.primary >= 0 || touch.legacy_down;
     int slot = touch.primary >= 0 ? touch.primary : 0;
-    pointer_report(scale(touch.x[slot], &d->x, width), scale(touch.y[slot], &d->y, height), pressed);
+    pointer_report(scale(touch.x[slot], &d->x, width), scale(touch.y[slot], &d->y, height), pressed, true);
 }
 #endif
 
-static void pointer_report(int x, int y, bool pressed)
+static void pointer_report(int x, int y, bool pressed, bool predict)
 {
     if (!shell_touch_allowed()) {
         pressed = false;
@@ -384,15 +386,28 @@ static void pointer_report(int x, int y, bool pressed)
     if (pressed && !press.cancelled)
         press.cancelled = LV_ABS(touch.point.x - press.point.x) > TAP_SLOP ||
                           LV_ABS(touch.point.y - press.point.y) > TAP_SLOP;
-    shell_swipe(pressed, touch.point, touch.time);
+    shell_swipe(pressed, touch.point, touch.time, predict);
     lv_indev_read(touch_indev);
+}
+
+void input_local_key(const struct key_event *key)
+{
+    if (app.remote && app.panel_blank && key->kind != KEY_KIND_POWER &&
+        key->kind != KEY_KIND_VOLUP && key->kind != KEY_KIND_VOLDOWN)
+        return;
+    shell_key(key);
 }
 
 void input_pointer(int x, int y, bool pressed)
 {
-    touch.legacy_down = pressed;
-    touch.time = lv_tick_get();
-    pointer_report(x, y, pressed);
+    input_pointer_at(x, y, pressed, lv_tick_get());
+}
+
+void input_pointer_at(int x, int y, bool pressed, double time)
+{
+    touch.remote_down = pressed;
+    touch.time = time;
+    pointer_report(x, y, pressed, !app.remote);
 }
 
 #ifdef __linux__
@@ -461,7 +476,7 @@ static void key_event(const struct input_event *ev)
             return;
         }
     }
-    shell_key(&key);
+    input_local_key(&key);
 }
 
 void input_dispatch(const struct pollfd *fds, int count)

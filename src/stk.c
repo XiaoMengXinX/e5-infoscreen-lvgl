@@ -787,7 +787,7 @@ static void call_attention(int c)
     }
     if (phone_call_active())
         return;
-    if (app.blank)
+    if (app.panel_blank)
         screen_set_blank(false);
     if (cards[c].view != V_INPUT) {
         show_popup(c);

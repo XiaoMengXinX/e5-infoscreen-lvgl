@@ -69,7 +69,8 @@ void hotspot_wake(void);
 struct app {
     cJSON *status;
     bool en;
-    bool blank;
+    bool blank; /* No active display needs the UI. */
+    bool panel_blank, remote;
     enum page page;
     int brightness;
 };
@@ -90,7 +91,7 @@ void shell_key(const struct key_event *key);
 void shell_touch_press(void);
 bool shell_touch_allowed(void);
 /* time is when the panel sampled the point, in monotonic ms. */
-void shell_swipe(bool pressed, lv_point_t point, double time);
+void shell_swipe(bool pressed, lv_point_t point, double time, bool predict);
 void shell_poll_now(void);
 /* A status poll once ms have passed, for a change the backend takes time to show. */
 void shell_poll_after(uint32_t ms);
@@ -98,6 +99,7 @@ void shell_screen_changed(void);
 void toast(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void idle_reset(void);
 void screen_set_blank(bool blank);
+void screen_set_remote(bool active);
 void picture_open(const char *src, const char *caption);
 bool shell_overlay_open(void);
 const cJSON *screen_config(void);

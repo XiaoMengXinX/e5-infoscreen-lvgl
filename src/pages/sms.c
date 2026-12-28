@@ -450,7 +450,7 @@ void sms_check(const cJSON *st)
     load(show ? fresh : -1);
     if (!show)
         return;
-    if (app.blank)
+    if (app.panel_blank)
         screen_set_blank(false);
     if (!lock_active() && app.page != PAGE_SMS)
         shell_show(PAGE_SMS);
